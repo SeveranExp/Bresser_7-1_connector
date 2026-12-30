@@ -1,10 +1,11 @@
 # Bresser 7-in-1 -> ESPHome receiver
 # Board: Seeed XIAO ESP32-S3 + Wio-SX1262 (868 MHz) — the Meshtastic kit.
 #
-# Decoder: elemakil/esphome-bresser (GPL-3.0), an external component that listens
-# on ESPHome's official sx126x radio component and decodes Bresser frames
-# (decoder validated by its author against rtl_433 on 1556 payloads and on a real
-# 7-in-1 station). Radio settings below are the ones that component documents as
+# Decoder: elemakil/esphome-bresser (GPL-3.0), vendored unchanged under
+# esphome/vendor/esphome-bresser (v1.0.0). It listens on ESPHome's official sx126x
+# radio component and decodes Bresser frames (validated against rtl_433 on 1556
+# payloads and on a real 7-in-1 station). See THIRD_PARTY_NOTICES.md for attribution.
+# Radio settings below are the ones that component documents as
 # known-good for Bresser frames; pins are for the XIAO ESP32-S3 + Wio-SX1262 kit
 # (from Meshtastic's seeed_xiao_s3 variant and Seeed's B2B documentation).
 #
@@ -29,8 +30,9 @@ esp32:
     type: esp-idf
 
 external_components:
-  # Pinned to the v1.0.0 release for reproducibility; move to @main to track updates.
-  - source: github://elemakil/esphome-bresser@v1.0.0
+  - source:
+      type: local
+      path: vendor/esphome-bresser/components
     components: [bresser]
 
 logger:
