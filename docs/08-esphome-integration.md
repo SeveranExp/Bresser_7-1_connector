@@ -128,7 +128,8 @@ configuration).
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
   the shared I²C bus and the sniffing diagnostics (flash 46.3 %, RAM 31.4 %). Details in `05`
-  (§ Verification). Grafana dashboard JSON validated (15 panels, unique IDs, datasource input).
+  (§ Verification). Visualization: ESPHome web page + openHAB Main UI widget template
+  (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for charts — see `09`.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 

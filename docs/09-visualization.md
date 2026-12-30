@@ -1,69 +1,53 @@
-# 09 — Visualization: techy & integrated dashboards
+# 09 — Visualization: ESPHome web page + openHAB Main UI (no Grafana)
 
-## Why sniffing 868 MHz is valuable (the point of the whole build)
+Decision (session 5): **no Grafana, no InfluxDB**. openHAB's own dashboards and built-in
+persistence (rrd4j by default) are mature enough. Two complementary views:
 
-- **Outdoor microclimate data every ~12 s** — temperature, humidity, wind speed/gust/direction,
-  rain, UV index, illuminance, battery status — **independent of the base station and of any cloud**.
-  Your indoor BME680 nodes can't provide any of this.
-- **Raw RF diagnostics**: RSSI per frame, a frame counter (rate ≈ 5 frames/min per station), and the
-  **last raw frame as hex** — enough to judge antenna placement, spot interference, and see exactly
-  what the sensor transmits (protocol analysis playground).
-- **Neighbor detection**: the `unknown_devices` entity lists other Bresser transmitters in range.
-- **A foundation for alerting and automation** (see `10-feature-brainstorm.md`): wind/rain/frost/UV
-  alerts, irrigation and shading logic, all local-first.
+## 1. ESPHome web page (live + raw, zero extra infrastructure)
 
-## Visualization options
+- `web_server` on port 80 in the firmware shows **all entities live**: the 7-in-1 values, dew point,
+  Beaufort, RSSI, online/battery, last seen — and the **sniffing diagnostics** (`Frames Received`,
+  `Last Raw Frame` hex).
+- Best for bring-up, antenna placement and raw RF inspection. No history.
 
-| Option | Best for | Effort | Included here |
-|---|---|---|---|
-| **A. Grafana + InfluxDB via openHAB persistence** | History, graphs, gauges, "techy" ops look; integrated with openHAB data | Medium | **Dashboard JSON** `dashboards/bresser-7in1-grafana.json` + `openhab/influxdb.persist` |
-| **B. ESPHome `web_server` (port 80)** | Live values + raw frame hex on the LAN, zero extra infrastructure | None (already in firmware) | In `esphome/bresser-xiao-esp32s3.yaml` |
-| **C. openHAB Main UI widgets / HABPanel** | Control + alerting in the same UI as the rest of the home | Low | Item mapping below |
+## 2. openHAB Main UI widgets (integrated with the rest of the home)
 
-**Recommendation:** B for live/raw diagnostics, A for history and the techy dashboard, C for
-everyday control. All three read the same ESPHome entities, so they stay consistent.
+- Ready-to-import widget template: [`openhab/mainui-bresser-widget.yaml`](../openhab/mainui-bresser-widget.yaml)
+  — label items for all measurements, wind gauges, sniffing diagnostics, and an optional history chart.
+- **History/charts use openHAB's built-in persistence** (rrd4j by default): label items with
+  `action: analyze` open the analysis window, and `oh-chart` renders persisted history. No InfluxDB,
+  no Grafana required. If you later want longer retention or different storage, openHAB persistence
+  services can be swapped without touching the receiver.
+- Import: Main UI → Developer Tools → Widgets → "+" → paste the YAML → add the widget to a page.
+  **Replace the example item names with yours** (table below). The chart block is a starting point —
+  the widget editor validates it; adjust `items`/`period`/`service` there.
 
-## Option A setup (Grafana + InfluxDB)
+## Item mapping (ESPHome entity → example openHAB item)
 
-1. **InfluxDB + Grafana**: install via openHABian menu (or your own Docker/host setup).
-2. **openHAB persistence**: configure `services/influxdb.cfg` (url, org/bucket or database, credentials)
-   and drop [`openhab/influxdb.persist`](../openhab/influxdb.persist) into
-   `$OPENHAB_CONF/persistence/` — **adapt the item names** to your items.
-3. **Create items** for the ESPHome binding channels (Main UI auto-generates channels; items are
-   yours to name). Suggested mapping (also the measurement names used in the dashboard JSON):
+| ESPHome entity | Example item | Notes |
+|---|---|---|
+| Temperature | `bresser_temperature` | analyze/chart |
+| Humidity | `bresser_humidity` | analyze/chart |
+| Dew Point (template) | `bresser_dew_point` | computed on the XIAO |
+| Wind Speed / Gust | `bresser_wind_speed` / `bresser_wind_gust` | gauges + chart |
+| Wind Force (template) | `bresser_wind_bft` | Beaufort |
+| Wind Direction | `bresser_wind_direction` | degrees; add a cardinal-text transform if wanted |
+| Rain | `bresser_rain` | `total_increasing` counter; resets on sensor battery change |
+| UV Index / Illuminance | `bresser_uv_index` / `bresser_illuminance` | |
+| Signal (RSSI) | `bresser_rssi` | sniffing diagnostic |
+| Frames Received (template) | `bresser_frames_received` | counter since boot; ~5 frames/min per station |
+| Last Raw Frame (template text) | `bresser_last_raw_frame` | raw hex, live only |
+| Battery Low / Online / Startup | `bresser_battery_low` / `bresser_online` / `bresser_startup` | status |
+| Last Seen / Transmitter ID | `bresser_last_seen` / `bresser_transmitter_id` | ID changes on sensor battery change |
+| Unknown devices | `bresser_unknown_devices` | other Bresser transmitters in range |
+| Pressure (existing BME680 nodes) | e.g. `bme680_pressure` | for tendency/storm alerts, from your other ESPHome nodes |
 
-| ESPHome entity | Example openHAB item | InfluxDB measurement | Dashboard panel |
-|---|---|---|---|
-| Temperature | `bresser_temperature` | `bresser_temperature` | Stat + temp/dew graph |
-| Humidity | `bresser_humidity` | `bresser_humidity` | Stat + graph |
-| Dew Point (template) | `bresser_dew_point` | `bresser_dew_point` | Stat + graph |
-| Wind Speed / Gust | `bresser_wind_speed` / `bresser_wind_gust` | same | Gauges + graph |
-| Wind Force (template) | `bresser_wind_bft` | `bresser_wind_bft` | Stat |
-| Wind Direction | `bresser_wind_direction` | `bresser_wind_direction` | (add a gauge/state timeline) |
-| Rain | `bresser_rain` | `bresser_rain` | Stat (counter) |
-| UV Index / Illuminance | `bresser_uv_index` / `bresser_illuminance` | same | Graphs |
-| Signal (RSSI) | `bresser_rssi` | `bresser_rssi` | RF sniffing graph |
-| Frames Received (template) | `bresser_frames_received` | `bresser_frames_received` | frames/min derivative |
-| Battery Low / Online | `bresser_battery_low` / `bresser_online` | same | Status |
-| Last Raw Frame (text) | `bresser_last_raw_frame` | live only (string) | Main UI / web page |
-| Pressure (existing BME680) | `bme680_pressure` | `bme680_pressure` | Pressure graph |
+## Query / data notes
 
-4. **Import the dashboard**: Grafana → Dashboards → Import → upload
-   [`dashboards/bresser-7in1-grafana.json`](../dashboards/bresser-7in1-grafana.json) → when prompted,
-   select your InfluxDB datasource for `DS_INFLUXDB`. Rename measurements in the panel queries if
-   your item names differ.
-
-## Query notes
-
-- openHAB's InfluxDB persistence stores numeric item state in the **`value`** field of a measurement
-  named after the item; queries in the dashboard use `mean("value")` / `last("value")`.
-- **Rain** is a `total_increasing` counter that resets when the sensor's batteries change — use
-  `difference()`/`derivative()` for rain-per-period, not the raw value.
-- **Frames Received** is a counter since boot; the dashboard panels its **derivative** = frames/min
-  (~5/min expected from one 7-in-1; drops indicate reception problems or interference).
-- **Switch items** (battery_low, online) are persisted as 0/1 — verify against your own InfluxDB
-  before building alerts on them.
-- **Last Raw Frame** is a string: keep it live (Main UI / ESPHome web page); string persistence in
-  InfluxDB is awkward and unnecessary.
-- **Spectrum/waterfall views are not possible** with the SX1262 packet engine — for a real spectrum
-  analysis use an RTL-SDR with `rtl_433` side by side (see `02-protocol-and-decoders.md`).
+- **Rain** is a counter: compute rain-per-period in openHAB (persistence + rules) rather than
+  charting the raw total.
+- **Frames Received** is a counter since boot: its derivative = frames/min (~5/min expected from one
+  7-in-1). A dropping rate means reception problems or interference — useful alert.
+- **Last Raw Frame** is a string: keep it live in Main UI / the ESPHome web page.
+- **Spectrum/waterfall views are not possible** with the SX1262 packet engine. For real spectrum
+  analysis use an RTL-SDR with `rtl_433` side by side (`02-protocol-and-decoders.md`).

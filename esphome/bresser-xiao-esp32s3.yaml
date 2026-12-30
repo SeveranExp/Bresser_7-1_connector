@@ -147,7 +147,7 @@ bresser:
 # --- Entities ---------------------------------------------------------------
 sensor:
   # Sniffing diagnostic: total 868 MHz frames heard since boot (rate = derivative
-  # in openHAB/Grafana; expected ~5 frames/min from one 7-in-1 station).
+  # in openHAB; expected ~5 frames/min from one 7-in-1 station).
   - platform: template
     name: "Frames Received"
     id: frames_received
