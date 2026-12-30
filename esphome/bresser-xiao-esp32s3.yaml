@@ -35,6 +35,11 @@ esphome:
   friendly_name: ${friendly_name}
   min_version: 2026.10.0
   includes:
+    # Angle-bracket entries are emitted at the top of main.cpp (needed so the
+    # generated lambdas below can see bresser_analytics); the quoted entries
+    # copy the headers into src/ so the angle-bracket includes resolve.
+    - <bresser_analytics.h>
+    - <bresser_history_handler.h>
     - includes/bresser_analytics.h
     - includes/bresser_history_handler.h
   on_boot:
