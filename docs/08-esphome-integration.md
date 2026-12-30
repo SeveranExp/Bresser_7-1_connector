@@ -122,18 +122,23 @@ configuration).
   `esphome/web/bresser-dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
   web server; copy the whole `esphome/` directory so the relative includes resolve.
 - The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
-  It provides responsive metric cards, a wind compass and wind rose, UV/RSSI gauges, rain totals,
-  absolute/relative pressure, timestamped records, weather indicators, raw-frame diagnostics, and
-  Canvas trend charts. Five sections support collapse/expand, pointer/touch drag reordering, and keyboard
-  arrow reordering; layout state persists in browser `localStorage` across firmware updates on the same
-  origin. [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders the same assets
+  It provides responsive metric cards, absolute humidity and dew-point spread, a wind compass and wind
+  rose, UV/RSSI gauges, rain totals, absolute/relative pressure with tendency labels, timestamped
+  records, weather indicators, transmitter-change status, raw-frame diagnostics, and Canvas trend
+  charts—including dual-axis moisture and RF-history views. Five sections support collapse/expand,
+  pointer/touch drag reordering, and keyboard arrow reordering; layout state persists in browser
+  `localStorage` across firmware updates on the same origin.
+  [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders the same assets
   with explicitly labeled representative data.
-- Browser charts use up to 720 real samples. Pressure/rain charts also use the XIAO's bounded
-  five-minute aggregates from `/api/bresser/history`; **openHAB persistence** remains the long-term store.
-- The YAML computes **dew point**, **Beaufort**, **Wind Chill**, **Heat Index**, and **Feels Like** and
-  exposes the local C++ analytics as native entities: rain rates/totals/events, rolling wind statistics
-  and direction history, RF health/offline timing, pressure offset/tendency, records, plausibility, and
-  alerts. Cardinal direction, UV category, and signal quality remain dashboard calculations.
+- Browser charts use up to 720 real samples, including the new moisture and RF series. Pressure/rain
+  charts also use the XIAO's bounded five-minute aggregates from `/api/bresser/history`; **openHAB
+  persistence** remains the long-term store. No new device-history buffers were added.
+- The YAML computes **dew point**, **absolute humidity**, **dew-point spread**, **Beaufort**, **Wind Chill**,
+  **Heat Index**, and **Feels Like** and exposes the local C++ analytics as native entities: rain
+  rates/totals/events, rolling wind statistics and direction history, RF health/offline timing,
+  transmitter-change status, pressure offset/tendency, records, plausibility, and alerts. Cardinal
+  direction, UV category, signal quality, pressure-tendency labels, and the dual-axis charts remain
+  dashboard calculations.
   Details: `06-local-web-page.md`, `09-visualization.md`, `12-analytics-and-pressure.md`, and `13`.
 
 ## Verification performed (research sandbox)
@@ -150,17 +155,22 @@ configuration).
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
   the shared I²C bus, sniffing diagnostics, local vendored decoder, MQTT pressure input, analytics,
-  history handler, manual-inspired records/controls, dynamic dashboard layout, and embedded dashboard
-  assets (flash **56.7 %**, RAM **49.9 %**, 43% of the smallest app partition free). Details in `05`
+  history handler, manual-inspired records/controls, dynamic dashboard layout, moisture/RF insights,
+  and embedded dashboard assets (flash **57.0 %**, RAM **50.0 %**, 43% of the smallest app partition
+  free). Details in `05`
   (§ Verification). Visualization: Bresser dashboard + openHAB Main UI widget template
   (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for long-term charts — see `09`.
-- Dashboard checks: `tests/run_dashboard_tests.sh` passes with 54 entity mappings and 111 unique/
+- Dashboard checks: `tests/run_dashboard_tests.sh` passes with 57 entity mappings and 121 unique/
   referenced IDs plus dynamic-layout invariants; generated HTML contains only local `/0.css` and `/0.js`
   assets, and decoded embedded CSS/JS matches the repository. jsdom tests cover SSE, REST fallback,
   raw-only history suppression, analytics, records/wind rose/controls, and zero-network mockup behavior.
   Headless Chromium desktop/mobile-touch checks cover layout collapse, drag/keyboard reordering, reset,
-  and persistence. Host analytics tests and ASan/UBSan pass. Physical RF/broker/browser/control testing
-  remains pending.
+  and persistence. Focused browser checks cover moisture values, dual-axis charts, transmitter status
+  and pressure labels. Host analytics tests and ASan/UBSan pass. Physical RF/broker/browser/control
+  testing remains pending.
+- The Main UI widget YAML parses successfully, and static checks cover its new read-only moisture and
+  transmitter labels. Importing the template and confirming generated item names remains a user-side
+  openHAB validation step; no rules were added.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 

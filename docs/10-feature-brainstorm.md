@@ -11,10 +11,10 @@ already, 📦 prepared but disabled, 💡 idea.
 | Raw frame hex + frame counter + RSSI (sniffing) | S | ✅ | `Last Raw Frame`, `Frames Received`, `Signal` |
 | Online/timeout, last_seen, battery_low, startup | S | ✅ | From the decoder component |
 | `unknown_devices` (neighbor Bresser transmitters) | S | ✅ | Finds other 868 MHz stations in range |
-| Bresser dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `bresser-dashboard.css` / `bresser-dashboard.js`; SSE + REST fallback; browser-local history; five collapsible, drag/keyboard-reorderable sections with origin-scoped layout persistence |
+| Bresser dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `bresser-dashboard.css` / `bresser-dashboard.js`; SSE + REST fallback; browser-local history; moisture/RF dual-axis charts; five collapsible, drag/keyboard-reorderable sections with origin-scoped layout persistence |
 | SSD1306 OLED status page | S | 📦 | `esphome/optional/oled-ssd1306.yaml`, planned purchase |
 | Rain rate/events, 10 min wind mean/max/circular direction, gust factor and lull | M | ✅ | Host-tested local C++ engine; native ESPHome entities and dashboard cards |
-| Absolute humidity, heat index, wind chill, frost/mold risk | S/M | 💡 | Heat index/frost indicators exist in the dashboard; mold risk can combine outdoor dew point with indoor BME68x data in openHAB |
+| Absolute humidity, heat index, wind chill, frost/mold risk | S/M | ✅/💡 | Absolute humidity, dew-point spread, heat index and frost indicators are implemented; mold risk can later combine outdoor moisture with indoor BME68x data in openHAB |
 | Decoded-frame loss, interval jitter, rolling RSSI and stale-link alarm | M | ✅ | Uses validated 7-in-1 frames and nominal 12 s cadence; estimate, not raw packet-error rate |
 | Bounded raw + five-minute device history and JSON endpoint | M | ✅ | 720 raw samples + 288 aggregates in RAM; openHAB remains long-term storage |
 | Duty-cycled RX for battery operation (wake ~every 12 s, listen in windows) | M/L | 💡 | Only if the receiver ever goes battery; tradeoff = missed frames; continuous RX on USB is the current design |

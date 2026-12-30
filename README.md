@@ -61,17 +61,19 @@ ESPHome entities in openHAB — plus derived values and RF diagnostics computed 
 
 | 🌡️ Climate | 💨 Wind | 🌧️ Rain & light | 📶 Radio health |
 |---|---|---|---|
-| Temperature<br/>Humidity<br/>**Dew point · wind chill · heat index · Feels Like**<br/>**Absolute/relative pressure + offset + 3 h tendency** | Average speed + gust<br/>Direction<br/>**10 min mean + circular direction**<br/>**5 min wind rose · gust factor + lull** | **5/10 min rates · 60 min/event/since-reset totals**<br/>**openHAB daily/weekly/monthly totals**<br/>UV index · illuminance (lux) | RSSI<br/>**Estimated frame loss + jitter**<br/>**45 s stale / 15 min offline**<br/>Raw frames · plausibility flags |
+| Temperature<br/>Humidity<br/>**Dew point · absolute humidity · dew-point spread**<br/>**Wind chill · heat index · Feels Like**<br/>**Absolute/relative pressure + offset + 3 h tendency** | Average speed + gust<br/>Direction<br/>**10 min mean + circular direction**<br/>**5 min wind rose · gust factor + lull** | **5/10 min rates · 60 min/event/since-reset totals**<br/>**openHAB daily/weekly/monthly totals**<br/>UV index · illuminance (lux) | RSSI + estimated-loss timeline<br/>**Transmitter-change status**<br/>**45 s stale / 15 min offline**<br/>Raw frames · plausibility flags |
 
 **Sniffing is part of the feature set.** The raw-frame and frame-counter entities make it possible to
 verify reception, inspect the actual Bresser payload, and diagnose RF problems before building
 dashboards or automations.
 
 The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, Feels Like,
-a wind compass and five-minute wind rose, UV/RSSI gauges, full-window rain totals, absolute/relative
-pressure with an offset editor, timestamped records and reset, plausibility/weather indicators, raw
-diagnostics, and real-data Canvas charts. Five sections can be collapsed and reordered with pointer/touch
-dragging or keyboard arrows; **Edit layout** enables dragging, while **Expand all**, **Collapse all**, and
+absolute humidity and dew-point spread, a wind compass and five-minute wind rose, UV/RSSI gauges,
+full-window rain totals, absolute/relative pressure with an offset editor and tendency labels,
+timestamped records and reset, plausibility/weather indicators, transmitter-change status, raw
+diagnostics, and real-data Canvas charts—including dual-axis moisture and RF-history views.
+Five sections can be collapsed and reordered with pointer/touch dragging or keyboard arrows;
+**Edit layout** enables dragging, while **Expand all**, **Collapse all**, and
 **Reset layout** provide bulk controls. Layout preferences save in browser `localStorage` under
 `bresser-weather-dashboard-layout-v1`, so they survive OTA/firmware updates when the dashboard origin
 (scheme/hostname/IP/port) stays unchanged; no ESP32 flash is written. The page uses embedded local CSS/JS
@@ -86,9 +88,9 @@ Layout preferences are saved separately in the same browser for design review.
 
 | Rendered overview | Rendered trends | Rendered diagnostics |
 |---|---|---|
-| [1440 × 2118](docs/images/bresser-dashboard-mockup-overview.png) | [1440 × 1150](docs/images/bresser-dashboard-mockup-trends.png) | [1440 × 706](docs/images/bresser-dashboard-mockup-diagnostics.png) |
+| [1440 × 2271](docs/images/bresser-dashboard-mockup-overview.png) | [1440 × 1471](docs/images/bresser-dashboard-mockup-trends.png) | [1440 × 706](docs/images/bresser-dashboard-mockup-diagnostics.png) |
 
-[Open the full-page rendered capture (1440 × 3974)](docs/images/bresser-dashboard-mockup-full.png).
+[Open the full-page rendered capture (1440 × 4448)](docs/images/bresser-dashboard-mockup-full.png).
 
 ## 🚀 Quick start
 
@@ -130,7 +132,7 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
 | Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **56.7% flash (1041163 bytes)**, **49.9% RAM (170407 bytes)**; 43% of the smallest app partition free |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **57.0% flash (1045151 bytes)**, **50.0% RAM (170727 bytes)**; 43% of the smallest app partition free |
 | On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/layout/control checks pass |
 | RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
 | openHAB integration | 🟡 **Pending** | Confirm entities on port `6053`, MQTT delivery, Rules DSL syntax, calendar persistence, and alert behavior |

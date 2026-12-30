@@ -12,7 +12,8 @@ rain totals, Feels Like, plausibility ranges, and the exact dashboard mockup are
 |---|---|---|
 | Rain | Positive counter deltas over 5 minutes, 10 minutes and 1 hour; full-window 10 min rate and past-60-minute total; event and since-reset totals | Full-window values require complete coverage and a counter no older than 24 s; the existing 1 h average rate waits for 5 minutes; counter resets never become negative rain; an event clears after 10 dry minutes |
 | Wind | 10 min mean speed, maximum gust, circular mean direction, gust factor, lull, and 5 min sixteen-sector direction histogram | Direction uses `atan2(mean(sin θ), mean(cos θ))`, not an arithmetic angle average; gust factor is maximum gust ÷ mean wind |
-| RF health | Decoded-frame count, estimated loss, mean interval, interval jitter, rolling RSSI, stale state | Uses decoded 7-in-1 frames and a nominal 12 s cadence over 15 minutes; it is not a raw RF packet-error measurement |
+| RF health | Decoded-frame count, estimated loss, mean interval, interval jitter, rolling RSSI, stale state, and transmitter-change status | Uses decoded 7-in-1 frames and a nominal 12 s cadence over 15 minutes; it is not a raw RF packet-error measurement or a battery-life prediction. Transmitter status is since boot and retains only the latest previous ID |
+| Moisture | Dew point, absolute humidity (g/m³), and dew-point spread (°C) | Uses the latest temperature/RH sample and Magnus-form saturation vapor pressure; invalid inputs or values outside the documented formula domain produce no derived value. Spread is temperature minus dew point, not a standalone fog forecast |
 | Pressure | Latest absolute/relative hPa, restored configurable offset, least-squares hPa/h slope, estimated 3 h tendency, stale state | Rate needs 30 minutes and 3 samples; tendency needs 2 hours and 4 samples; stale input disables tendency and storm watch; offset never blends pressure sources |
 | Records and derived air temperature | Timestamped extrema since boot/manual reset, wind chill, heat index, Feels Like, and configurable plausibility flags | Records and history are RAM-only; only the offset preference is saved when changed; formula domains and model-range caveats are in `13` |
 | History | 720 raw weather samples and 288 five-minute aggregates in RAM, plus records and wind-direction metadata | About 2.4 hours raw at 12 s/frame and 24 hours of aggregates; reboot clears the buffers; no history flash writes |
@@ -21,6 +22,10 @@ The binary outputs are `Rain Active`, `Wind Lull`, `Decoded Link Stale`, `Decode
 `Measurement Plausibility Warning`, `Pressure Input Stale`, `Pressure Falling Fast`, and `Storm Watch`.
 They are published every five seconds rather than recomputed in ESPHome's every-loop
 template-binary_sensor callback. See `13` for records, rain totals, formulas, and range configuration.
+
+The dashboard labels estimated three-hour tendency as **Rising** at or above +1.5 hPa, **Falling** at
+or below −1.5 hPa, and **Steady** between those values. These labels and their chart colors are
+presentation only; they do not change the native tendency calculation or storm-watch thresholds.
 
 ### Alert thresholds
 
@@ -174,18 +179,20 @@ by the example. These rules have not been run against your openHAB instance.
 ## Verification and validation boundary
 
 - Host C++ tests cover circular wind averaging and histogram expiry, gust factor and lull, full-window
-  rain totals/rates and resets, decoded-frame loss/interval jitter/RSSI/offline timing, pressure offset/
-  regression/staleness, NOAA formula values, records/timestamps, plausibility flags, storm watch, JSON
-  output, and bounded buffers. Run `tests/run_analytics_tests.sh`.
-- `tests/run_dashboard_tests.sh` covers JavaScript syntax, 54 entity mappings, 111 unique/referenced
+  rain totals/rates and resets, 0.1 mm quantization/coverage/counter reconciliation, decoded-frame
+  loss/interval jitter/RSSI/offline timing, transmitter changes, moisture reference values and invalid
+  inputs, pressure offset/regression/staleness, NOAA formula values, records/timestamps, plausibility
+  flags, storm watch, JSON output, and bounded buffers. Run `tests/run_analytics_tests.sh`.
+- `tests/run_dashboard_tests.sh` covers JavaScript syntax, 57 entity mappings, 121 unique/referenced
   IDs, dynamic-layout invariants, mockup entity coverage, local-only assets, and CSS balance. Browser-domain
   checks cover SSE, REST fallback, raw-only history suppression, analytics, records/wind rose/controls,
-  and zero-network mockup behavior; desktop and mobile-touch Chromium checks cover the dynamic layout.
+  and zero-network mockup behavior; desktop and mobile-touch Chromium checks cover the dynamic layout,
+  moisture values, RF charts, transmitter status and pressure labels.
 - ESPHome **2026.12.3** base and OLED-inclusive configurations are valid. Final ESP-IDF **6.1.1**
-  compilation succeeds with temporary random secrets outside the repository: **1041163 bytes flash
-  (56.7%)**, **170407 bytes RAM (49.9%)**, and 43% of the smallest app partition free. IRAM reports
+  compilation succeeds with temporary random secrets outside the repository: **1045151 bytes flash
+  (57.0%)**, **170727 bytes RAM (50.0%)**, and 43% of the smallest app partition free. IRAM reports
   100% but linking succeeds. Generated HTML uses only local assets, and decoded CSS/JS arrays match
-  the repository byte-for-byte (19746 / 72391 source bytes). Host tests also pass under ASan/UBSan.
+  the repository byte-for-byte (19746 / 78371 source bytes). Host tests also pass under ASan/UBSan.
   The vendored decoder remains byte-for-byte unchanged and its 1556 golden vectors pass.
 - **Still requires your hardware:** RF reception, GPIO38/RXEN behavior, MQTT broker authentication and
   retained delivery, openHAB Rules DSL/item generation/persistence, pressure-source behavior, history

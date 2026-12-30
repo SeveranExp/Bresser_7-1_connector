@@ -114,6 +114,14 @@ class BresserAnalytics {
     std::lock_guard<std::mutex> lock(mutex_);
     update_time_(now_ms, epoch_s);
     update_wind_lull_(value_(reading.wind_speed), now_ms);
+    if (!have_transmitter_id_) {
+      transmitter_id_ = reading.id;
+      have_transmitter_id_ = true;
+    } else if (reading.id != transmitter_id_) {
+      previous_transmitter_id_ = transmitter_id_;
+      transmitter_id_ = reading.id;
+      if (transmitter_changes_ < std::numeric_limits<uint32_t>::max()) transmitter_changes_++;
+    }
 
     WeatherSample sample;
     sample.time_ms = now_ms;
@@ -350,6 +358,43 @@ class BresserAnalytics {
     if (std::isfinite(chill)) return chill;
     const float heat = heat_index_value_(sample.temperature, sample.humidity);
     return std::isfinite(heat) ? heat : sample.temperature;
+  }
+
+  float dew_point() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    return dew_point_value_(sample.temperature, sample.humidity);
+  }
+
+  float absolute_humidity() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    return absolute_humidity_value_(sample.temperature, sample.humidity);
+  }
+
+  float dew_point_spread() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    const float dew_point = dew_point_value_(sample.temperature, sample.humidity);
+    return std::isfinite(dew_point) && std::isfinite(sample.temperature) ? sample.temperature - dew_point : NAN;
+  }
+
+  float transmitter_changes() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return static_cast<float>(transmitter_changes_);
+  }
+
+  std::string transmitter_status() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_transmitter_id_) return "Waiting for transmitter";
+    std::string status = "ID " + std::to_string(transmitter_id_);
+    if (transmitter_changes_ == 0) return status + " · no change observed";
+    status += " · " + std::to_string(transmitter_changes_) +
+              (transmitter_changes_ == 1 ? " change" : " changes");
+    return status + " · previous " + std::to_string(previous_transmitter_id_);
   }
 
   bool plausibility_warning() const {
@@ -1018,6 +1063,31 @@ class BresserAnalytics {
     return slope * 3.0f;
   }
 
+  static float dew_point_value_(float temperature, float humidity) {
+    if (!std::isfinite(temperature) || !std::isfinite(humidity) ||
+        temperature <= -237.7f || humidity <= 0.0f || humidity > 100.0f) {
+      return NAN;
+    }
+    const double alpha = (17.27 * static_cast<double>(temperature)) / (237.7 + temperature) +
+                         std::log(static_cast<double>(humidity) / 100.0);
+    const double denominator = 17.27 - alpha;
+    if (std::fabs(denominator) < 0.000001) return NAN;
+    const double dew_point = (237.7 * alpha) / denominator;
+    return std::isfinite(dew_point) ? static_cast<float>(dew_point) : NAN;
+  }
+
+  static float absolute_humidity_value_(float temperature, float humidity) {
+    if (!std::isfinite(temperature) || !std::isfinite(humidity) ||
+        temperature <= -237.7f || humidity <= 0.0f || humidity > 100.0f) {
+      return NAN;
+    }
+    const double saturation_hpa = 6.112 * std::exp((17.27 * static_cast<double>(temperature)) /
+                                                   (237.7 + temperature));
+    const double vapor_hpa = saturation_hpa * static_cast<double>(humidity) / 100.0;
+    const double humidity_gm3 = 216.7 * vapor_hpa / (273.15 + temperature);
+    return std::isfinite(humidity_gm3) ? static_cast<float>(humidity_gm3) : NAN;
+  }
+
   static float wind_chill_value_(float temperature, float wind_speed) {
     if (!std::isfinite(temperature) || !std::isfinite(wind_speed) || temperature > 10.0f) return NAN;
     const float kmh = wind_speed * 3.6f;
@@ -1132,6 +1202,10 @@ class BresserAnalytics {
   uint32_t last_rain_ms_{0};
   bool wind_lull_{false};
   uint8_t lull_count_{0};
+  bool have_transmitter_id_{false};
+  uint16_t transmitter_id_{0};
+  uint16_t previous_transmitter_id_{0};
+  uint32_t transmitter_changes_{0};
   bool have_pressure_{false};
   float last_pressure_hpa_{NAN};
   uint32_t last_pressure_ms_{0};

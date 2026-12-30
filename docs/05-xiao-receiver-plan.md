@@ -76,6 +76,16 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   browser-local layout state survives OTA updates on the same origin without flash writes. Static/jsdom,
   desktop/touch browser, host analytics, and 1556/1556 decoder checks pass. Decoded embedded CSS/JS matches
   the repository byte-for-byte (19746 / 72391 source bytes), and the index uses only local assets.
+- **Session 13 (moisture + RF dashboard insights):** added native absolute humidity and dew-point
+  spread entities using the same Magnus approximation as dew point, plus transmitter-change status
+  since boot. Added dual-axis moisture and RSSI/estimated-loss browser charts and clear rising/steady/
+  falling pressure-tendency labels. Rain regression tests cover the decoder's 0.1 mm resolution,
+  minimum coverage and counter reconciliation; no rain production change was needed. Base and OLED
+  configs validate on ESPHome 2026.12.3; full compile succeeds on ESP-IDF 6.1.1 at **57.0% flash
+  (1045151 / 1835008 bytes)** and **50.0% RAM (170727 / 341760 bytes)**, with 43% of the smallest
+  app partition free. Embedded CSS/JS matches the
+  repository byte-for-byte (19746 / 78371 source bytes). Deferred forecasting, battery prediction,
+  extra history and openHAB automation remain out of scope.
 - **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings,
   MQTT/openHAB calendar rules and persistence, dashboard rendering, dynamic layout controls, and
   offset/reset controls on the physical receiver.

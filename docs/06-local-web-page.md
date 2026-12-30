@@ -13,10 +13,11 @@ connection to render.
   `js_include` options. The generated firmware HTML references only `/0.css` and `/0.js`.
 - The JavaScript consumes ESPHome's **`/events` server-sent event stream** for initial states and
   live updates. If the stream is unavailable, it falls back to the documented REST entity endpoints.
-- The interface includes live metric cards, Feels Like, a wind-direction compass and five-minute wind
-  rose, UV and RSSI gauges, full-window rain totals, rolling wind statistics, absolute/relative pressure
-  and offset control, timestamped records, RF-link health, plausibility flags, weather indicators,
-  receiver uptime, transmitter/last-seen information, and raw frames.
+- The interface includes live metric cards, Feels Like, absolute humidity and dew-point spread, a
+  wind-direction compass and five-minute wind rose, UV and RSSI gauges, full-window rain totals,
+  rolling wind statistics, absolute/relative pressure with offset control and tendency labels,
+  timestamped records, RF-link history and transmitter-change status, plausibility flags, weather
+  indicators, receiver uptime, transmitter/last-seen information, and raw frames.
 - **No demo data is generated on the receiver.** Every live measurement comes from an ESPHome entity
   update or the device history API. Representative data exists only in the explicitly labeled mockup.
 
@@ -28,14 +29,16 @@ device serves its includes at `/0.css` and `/0.js`, so the URLs do not need to c
 
 ## Charts and history
 
-Five dependency-free Canvas trend charts plus a wind rose show real samples:
+Seven dependency-free Canvas trend charts plus a wind rose show real samples:
 
 1. Temperature, Feels Like, and dew point (°C), from browser history.
 2. Wind average and gust (m/s), from browser history.
 3. Relative humidity (%), from browser history.
-4. Absolute and relative pressure (hPa), from the XIAO's five-minute aggregates.
-5. Rain per five-minute bucket (mm), from the XIAO's aggregates.
-6. A sixteen-sector direction distribution for the past five minutes, from the XIAO's raw history.
+4. Absolute humidity (g/m³) and dew-point spread (°C), on independent axes from browser history.
+5. Absolute and relative pressure (hPa), from the XIAO's five-minute aggregates.
+6. Rain per five-minute bucket (mm), from the XIAO's aggregates.
+7. RSSI (dBm) and estimated frame loss (%), on independent axes from browser history.
+8. A sixteen-sector direction distribution for the past five minutes, from the XIAO's raw history.
 
 The range selector offers **15 minutes**, **1 hour**, and **all available samples**. Browser samples
 are stored in `localStorage`, capped at **720 points**, and can be cleared from diagnostics. The XIAO
@@ -74,9 +77,9 @@ relative links resolve to the firmware assets. See
 [`13 — Manual features and mockup`](13-manual-features-and-mockup.md) for the complete specification.
 
 Rendered default-layout captures are available for review: [overview](images/bresser-dashboard-mockup-overview.png)
-(1440 × 2118), [trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1150),
+(1440 × 2271), [trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1471),
 [diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
-[full page](images/bresser-dashboard-mockup-full.png) (1440 × 3974).
+[full page](images/bresser-dashboard-mockup-full.png) (1440 × 4448).
 
 **openHAB remains the long-term history and alerting system.** Its built-in persistence and Main UI
 widgets are the right place for days/weeks of trends, rain totals, notifications, and cross-node
@@ -84,10 +87,12 @@ automation.
 
 ## Derived values and diagnostics
 
-- **Dew point**, **Beaufort wind force**, **Wind Chill**, **Heat Index**, and **Feels Like** are native
-  receiver entities, available to the dashboard, ESPHome, and openHAB alike.
-- Cardinal direction, UV category, signal quality, recent frame rate, and browser-local rain delta are
-  presentation-layer calculations in `bresser-dashboard.js`; they do not create new native API entities.
+- **Dew point**, **absolute humidity**, **dew-point spread**, **Beaufort wind force**, **Wind Chill**,
+  **Heat Index**, and **Feels Like** are native receiver entities, available to the dashboard, ESPHome,
+  and openHAB alike. `Transmitter Status` is also native and reports changes since boot.
+- Cardinal direction, UV category, signal quality, recent frame rate, browser-local rain delta,
+  pressure-tendency labels, and dual-axis chart scaling are presentation-layer calculations in
+  `bresser-dashboard.js`; they do not create new native API entities.
 - `Frames Received` and `Last Raw Frame` remain native entities for RF bring-up and openHAB
   diagnostics. The dashboard also exposes them directly.
 - The optional [`esphome/optional/oled-ssd1306.yaml`](../esphome/optional/oled-ssd1306.yaml) package
@@ -96,8 +101,9 @@ automation.
 ## Implemented analytics and remaining work
 
 Rain rates/totals/events, circular wind statistics and direction history, gust factor/lull,
-decoded-frame loss/jitter/offline timing, pressure offset/regression/tendency, timestamped records,
-plausibility flags, Feels Like, storm watch, and bounded device history are implemented. See
+decoded-frame loss/jitter/offline timing, transmitter-change status, dew point/absolute humidity/
+dew-point spread, pressure offset/regression/tendency, timestamped records, plausibility flags,
+Feels Like, storm watch, and bounded device history are implemented. See
 [`12 — On-device analytics and pressure`](12-analytics-and-pressure.md) for MQTT source selection and
 [`13 — Manual features and mockup`](13-manual-features-and-mockup.md) for the new formulas, ranges,
 calendar rules, and dashboard specification.
@@ -120,18 +126,19 @@ stay in openHAB.
 - `esphome config` on **ESPHome 2026.12.3**: valid for the base configuration and the configuration
   with the optional OLED package.
 - Full `esphome compile` on **ESP-IDF 6.1.1**: successful; final analytics/dashboard build uses
-  **56.7% flash** (1041163 / 1835008 bytes) and **49.9% RAM** (170407 / 341760 bytes), with 43% of
+  **57.0% flash** (1045151 / 1835008 bytes) and **50.0% RAM** (170727 / 341760 bytes), with 43% of
   the smallest app partition free. IRAM reports 100% but linking succeeds.
 - Generated C++ contains the embedded index, CSS, and JavaScript resources and no `oi.esphome.io`
   asset reference. Decoding the generated arrays confirmed byte-for-byte equality with the repository
-  CSS (19746 source bytes; 4381 compressed bytes) and JavaScript (72391 source bytes; 17178 compressed
+  CSS (19746 source bytes; 4381 compressed bytes) and JavaScript (78371 source bytes; 18235 compressed
   bytes); the index references only local `/0.css` and `/0.js`.
-- `tests/run_dashboard_tests.sh` passes: JavaScript syntax, 54 entity mappings, 111 unique/referenced
+- `tests/run_dashboard_tests.sh` passes: JavaScript syntax, 57 entity mappings, 121 unique/referenced
   IDs, five-section dynamic-layout checks, complete mockup coverage, local-only assets, and CSS balance.
   jsdom tests cover SSE, REST fallback, raw-only history suppression, analytics, records/wind rose/
   controls, and zero-network mockup behavior. Headless Chromium desktop and mobile-touch checks cover
-  collapsing, drag/keyboard reordering, reset, persistence, and malformed-state recovery. Host C++ tests
-  and ASan/UBSan also pass.
+  collapsing, drag/keyboard reordering, reset, persistence, and malformed-state recovery; focused
+  browser checks cover moisture values, RF charts, transmitter status and pressure labels. Host C++
+  tests and ASan/UBSan also pass.
 - The locally vendored decoder passes **1556/1556** upstream golden vectors. Its GPL-3.0 and
   rtl_433 GPL-2.0-or-later notices are preserved; see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 - Hardware RF reception and browser testing on the physical XIAO remain pending.

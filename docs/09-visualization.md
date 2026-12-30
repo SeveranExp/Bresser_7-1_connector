@@ -9,16 +9,20 @@ the two views are complementary:
 - `web_server` on port 80 serves embedded local CSS/JS from `esphome/web/`; the hosted frontend is
   disabled, so the page works without internet or a second server.
 - Live entity updates arrive through **`/events` SSE**, with REST polling as a fallback. The page
-  shows temperature, humidity, dew point, Feels Like, wind speed/gust/direction, Beaufort, rain,
-  UV, illuminance, RSSI, battery/online status, last seen, transmitter ID, frame counter, raw-frame
-  hex, rain rates/totals/events, rolling wind statistics, frame loss/jitter/offline timing, records,
-  plausibility flags, and absolute/relative pressure/tendency.
+  shows temperature, humidity, dew point, absolute humidity, dew-point spread, Feels Like, wind
+  speed/gust/direction, Beaufort, rain, UV, illuminance, RSSI, battery/online status, last seen,
+  transmitter ID/change status, frame counter, raw-frame hex, rain rates/totals/events, rolling wind
+  statistics, frame loss/jitter/offline timing, records, plausibility flags, and absolute/relative
+  pressure/tendency.
 - Weather-focused tools include a wind compass and five-minute/sixteen-sector wind rose, UV exposure
   scale, signal-quality meter, valid-domain wind chill/heat index, frost/gust/UV indicators, recent
-  frame-rate estimate, rain-counter delta, timestamped records, and pressure-offset/record controls.
-- Five Canvas trend charts plot **real samples**: temperature/Feels Like/dew point, wind, humidity,
-  absolute/relative pressure, and rain. A separate wind rose uses device history. Range buttons select
-  15 minutes, 1 hour, or all available samples.
+  frame-rate estimate, rain-counter delta, timestamped records, pressure-offset/record controls,
+  pressure-tendency labels, and dual-axis moisture/RF-history charts.
+- Seven Canvas trend charts plot **real samples**: temperature/Feels Like/dew point, wind, relative
+  humidity, absolute humidity/dew-point spread, absolute/relative pressure, rain, and RSSI/estimated
+  frame loss. Moisture and RF charts use independent left/right axes; pressure and rain use the XIAO's
+  bounded aggregates, while the other charts use browser history. A separate wind rose uses device
+  history. Range buttons select 15 minutes, 1 hour, or all available samples.
 - Browser history uses `localStorage`, capped at **720 samples**. The XIAO separately exposes 720 raw
   samples and 288 five-minute aggregates through `/api/bresser/history`; pressure/rain charts use those
   aggregates. Neither RAM/browser buffer is a long-term multi-user store.
@@ -37,7 +41,8 @@ See [`06-local-web-page.md`](06-local-web-page.md),
 ## 2. openHAB Main UI widgets (integrated with the rest of the home)
 
 - Ready-to-import widget template: [`openhab/mainui-bresser-widget.yaml`](../openhab/mainui-bresser-widget.yaml)
-  — label items for all measurements, wind gauges, sniffing diagnostics, and an optional history chart.
+  — read-only labels for measurements, including absolute humidity/dew-point spread and transmitter
+  status, plus wind gauges, sniffing diagnostics, and optional history charts. It adds no rules.
 - **History/charts use openHAB's built-in persistence** (rrd4j by default): label items with
   `action: analyze` open the analysis window, and `oh-chart` renders persisted history. No InfluxDB,
   no Grafana required. If you later want longer retention or different storage, openHAB persistence
@@ -52,7 +57,8 @@ See [`06-local-web-page.md`](06-local-web-page.md),
 |---|---|---|
 | Temperature | `bresser_temperature` | analyze/chart |
 | Humidity | `bresser_humidity` | analyze/chart |
-| Dew Point / Wind Chill / Heat Index / Feels Like | `bresser_dew_point` / `bresser_wind_chill` / `bresser_heat_index` / `bresser_feels_like` | computed on the XIAO within documented formula domains |
+| Dew Point / Absolute Humidity / Dew-Point Spread | `bresser_dew_point` / `bresser_absolute_humidity` / `bresser_dew_point_spread` | computed on the XIAO from the latest temperature/RH sample; spread is °C and absolute humidity is g/m³ |
+| Wind Chill / Heat Index / Feels Like | `bresser_wind_chill` / `bresser_heat_index` / `bresser_feels_like` | computed on the XIAO within documented formula domains |
 | Wind Speed / Gust | `bresser_wind_speed` / `bresser_wind_gust` | gauges + chart |
 | Wind Force (template) | `bresser_wind_bft` | Beaufort |
 | Wind Direction | `bresser_wind_direction` | degrees; dashboard also shows cardinal direction |
@@ -70,7 +76,7 @@ See [`06-local-web-page.md`](06-local-web-page.md),
 | Frames Received (template) | `bresser_frames_received` | counter since boot; ~5 frames/min per station |
 | Last Raw Frame (template text) | `bresser_last_raw_frame` | raw hex, live only |
 | Battery Low / Online / Startup | `bresser_battery_low` / `bresser_online` / `bresser_startup` | status |
-| Last Seen / Transmitter ID | `bresser_last_seen` / `bresser_transmitter_id` | ID changes on sensor battery change |
+| Last Seen / Transmitter ID / Transmitter Status | `bresser_last_seen` / `bresser_transmitter_id` / `bresser_transmitter_status` | current ID plus changes since boot and latest previous ID; inspection only, not automatic rebinding |
 | Unknown devices | `bresser_unknown_devices` | other Bresser transmitters in range |
 | Pressure source items | `BresserPressureLocal` or `BresserPressureOpenWeatherMap` | openHAB selector; see `12-analytics-and-pressure.md` |
 
