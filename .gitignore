@@ -1,0 +1,6 @@
+# Local secrets — never commit credentials
+esphome/secrets.yaml
+
+# ESPHome build cache (created when building inside this directory)
+.esphome/
+build/
