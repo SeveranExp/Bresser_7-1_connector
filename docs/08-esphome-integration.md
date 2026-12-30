@@ -2,9 +2,10 @@
 
 ## Decision: reuse a mature component instead of writing a new decoder
 
-Rather than developing our own ESPHome component from scratch, the integration uses
-**[elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser)** (pinned to **`v1.0.0`**,
-GPL-3.0). Reasons:
+Rather than developing our own ESPHome component from scratch, the integration uses an unchanged,
+locally vendored snapshot of **[elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser)**
+(tag **`v1.0.0`**, commit `a415909a4973306ce429d46db9863c211161a778`, GPL-3.0). The active YAML loads
+it from `esphome/vendor/esphome-bresser/components`, so no GitHub fetch is needed. Reasons:
 
 - It is built on **ESPHome's official [`sx126x` component](https://esphome.io/components/sx126x/)**
   (FSK capable), so it works with the default ESP-IDF framework — no Arduino framework, no RadioLib.
@@ -14,9 +15,10 @@ GPL-3.0). Reasons:
 - It exposes exactly the entities we want (all 7-in-1 fields plus RSSI, battery, online, last_seen,
   transmitter_id and an `unknown_devices` helper) and requires **ESPHome 2026.10+**.
 
-If we ever need custom behaviour inside the decoder, the component can be forked/vendored into this
-repo (GPL-3.0, license text must be kept). Day-to-day customisation — derived values, alerts,
-dashboards — is done in YAML and needs no fork (see `06-local-web-page.md`).
+The vendored snapshot is intentionally unchanged. If custom decoder behaviour is ever needed, make
+that a separately marked modification while retaining the upstream licenses and attribution. Derived
+values and automations remain YAML; the local dashboard uses embedded CSS/JS assets and needs no
+decoder fork (see `06-local-web-page.md`).
 
 ## Architecture
 
@@ -24,9 +26,9 @@ dashboards — is done in YAML and needs no fork (see `06-local-web-page.md`).
 Bresser 7-in-1 sensor ──868.3 MHz FSK (~12 s)──> XIAO ESP32-S3 + Wio-SX1262
                                                     │  ESPHome firmware
                                                     ├─ sx126x (official) : radio packet engine
-                                                    ├─ bresser (external) : digest check + decode
+                                                    ├─ bresser (vendored) : digest check + decode
                                                     ├─ native API :6053 ──> openHAB ESPHome binding
-                                                    ├─ web_server :80 ────> local web page
+                                                    ├─ web_server :80 ────> custom local dashboard
                                                     └─ dashboard ────────> logs, OTA, config
 ```
 
@@ -57,7 +59,7 @@ together with `tcxo_voltage` and the antenna.
 
 ## Radio settings (Bresser FSK profile)
 
-From the component's [radio-settings.md](https://github.com/elemakil/esphome-bresser/blob/main/docs/radio-settings.md),
+From the vendored component's [radio-settings.md](../esphome/vendor/esphome-bresser/docs/radio-settings.md),
 validated on SX1262 hardware with a real station:
 
 | Setting | Value |
@@ -110,32 +112,58 @@ uncommenting the `packages:` block at the bottom of `esphome/bresser-xiao-esp32s
 The OLED package was validated together with the base config (`esphome config` on the merged
 configuration).
 
-## Local web page & derived values
+## Local dashboard & derived values
 
-- `web_server: port: 80` serves a local page with **all entities** — the "own dashboard" idea without
-  custom code.
-- The YAML already computes **dew point** (Magnus formula) and **wind force in Beaufort** from the
-  received values via template sensors. More ideas: `06-local-web-page.md`.
+- `web_server` on port 80 uses **local embedded assets** (`esphome/web/dashboard.css` and
+  `esphome/web/dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
+  web server; copy the whole `esphome/` directory so the relative includes resolve.
+- The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
+  It provides responsive metric cards, a wind compass, UV/RSSI gauges, rain and weather indicators,
+  raw-frame diagnostics, and Canvas trend charts.
+- Charts use real samples stored in the current browser (maximum 720 points, about 2.4 hours at one
+  frame per 12 seconds). They are not device-side or multi-user history; **openHAB persistence** remains
+  the long-term store.
+- The YAML computes **dew point** (Magnus formula) and **wind force in Beaufort** via template
+  sensors. Heat index, cardinal direction, UV category, signal quality, and recent frame rate are
+  dashboard presentation calculations. Details: `06-local-web-page.md` and `09-visualization.md`.
 
 ## Verification performed (research sandbox)
 
 - `esphome config` on **ESPHome 2026.12.3**: **valid** for the base config (including the sniffing
-  diagnostics) and for the merged config with the optional OLED package enabled.
+  diagnostics) and for the merged config with the optional OLED package enabled. The active config
+  resolves `bresser` from the local `vendor/esphome-bresser/components` path without cloning GitHub.
+- **Vendored decoder tests:** `python3 tests/run_golden.py` in the snapshot passes **1556/1556**
+  vectors against the recorded rtl_433 outputs; the snapshot remains byte-for-byte unchanged.
 - **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
   (template text sensor) are published from the radio's `on_packet` trigger — raw 868 MHz traffic
-  visible in openHAB and the local web page.
+  visible in openHAB and the local dashboard.
 - One schema issue found and fixed during validation: `esphome: devices:` sub-devices now require a
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
-  the shared I²C bus and the sniffing diagnostics (flash 46.3 %, RAM 31.4 %). Details in `05`
-  (§ Verification). Visualization: ESPHome web page + openHAB Main UI widget template
-  (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for charts — see `09`.
+  the shared I²C bus, sniffing diagnostics, local vendored decoder, and embedded dashboard assets
+  (flash **47.0 %**, RAM **31.4 %**). Details in `05` (§ Verification). Visualization: custom ESPHome dashboard + openHAB
+  Main UI widget template (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for
+  long-term charts — see `09`.
+- Dashboard checks: `node --check` passed; generated HTML contains only local `/0.css` and `/0.js`
+  assets; jsdom smoke tests with simulated SSE and REST-fallback frames verified live values, panels,
+  compass, diagnostics, and history sampling. Raw-only frames add no weather sample. Physical
+  RF/browser testing remains pending.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 
-## Licensing
+## Licensing and attribution
 
-- `elemakil/esphome-bresser`: GPL-3.0; its decoder derives from rtl_433 (GPL-2.0-or-later).
-  Referenced from YAML, not vendored. If we fork/vendor it, keep the license and attribution.
+- **Component:** `elemakil/esphome-bresser` is vendored unchanged under
+  `esphome/vendor/esphome-bresser/` (v1.0.0, commit `a415909a4973306ce429d46db9863c211161a778`).
+  Its upstream project identifies `elemakil` as maintainer and Fabian Wilk in the initial commit
+  metadata. The complete **GPL-3.0** text is retained at `esphome/vendor/esphome-bresser/LICENSE`.
+- **Original decoder:** `bresser_decoder.cpp` preserves the notice for **Christian W. Zuckschwerdt
+  (2019)** and identifies the work as a port of rtl_433's `bresser_7in1.c`, **GPL-2.0-or-later**.
+  The rtl_433 contributors and test-vector commit are documented in the snapshot; the complete
+  GPL-2.0 text is at `esphome/vendor/rtl_433-COPYING`.
+- **Notices:** see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) for exact source URLs,
+  provenance, modification status, and distribution notes. No upstream copyright or license notice
+  has been removed or rewritten.
 - Product photo in `docs/images/`: © Bresser GmbH (product 7002582), used for documentation only.
-- Configuration, documentation and diagrams in this repo: original work for this project.
+- Configuration, documentation, dashboard assets and diagrams in this repo: original work for this
+  project, except for the explicitly attributed third-party material above.

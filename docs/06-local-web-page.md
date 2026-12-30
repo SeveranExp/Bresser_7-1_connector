@@ -1,40 +1,88 @@
-# 06 — Local web page & own computing (ESPHome-native now)
+# 06 — Local weather dashboard & own computing
 
-## Current state: solved with standard ESPHome features
+## Current implementation: a self-contained ESPHome dashboard
 
-The "own local web page instead of a bland standard UI" idea needs **no custom development**:
+The stock ESPHome frontend is replaced by a custom, responsive weather dashboard served directly
+from the XIAO on **port 80**. It needs no CDN, cloud service, separate web server, or openHAB
+connection to render.
 
-- **`web_server:` (port 80)** in `esphome/bresser-xiao-esp32s3.yaml` serves a local web page with
-  **all entities** — live temperature, humidity, wind, rain, UV, illuminance, RSSI, battery, online,
-  last seen, plus the derived values below. It works stand-alone on the LAN, independently of openHAB.
-- **Derived values as template sensors** (computed on the receiver, visible in the web page, the
-  ESPHome dashboard and openHAB alike). Already included in the YAML:
-  - **Dew point** — Magnus formula from temperature + humidity.
-  - **Wind force (Beaufort)** — from average wind speed.
-- **`bresser: on_reading:` automations** can trigger actions per frame (e.g. a storm log entry when
-  gusts exceed a threshold) without any C++.
-- **Optional hardware package** (prepared, disabled by default): `esphome/optional/oled-ssd1306.yaml`
-  (display, planned purchase). Enable via the commented `packages:` block in the main YAML.
-- **Sniffing diagnostics** (new): `Frames Received` counter and `Last Raw Frame` hex text sensor —
-  raw 868 MHz traffic visible in openHAB and the web page.
+- [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml) sets `web_server`
+  version 2 with empty `css_url`/`js_url` values and embeds
+  [`esphome/web/dashboard.css`](../esphome/web/dashboard.css) and
+  [`esphome/web/dashboard.js`](../esphome/web/dashboard.js) using ESPHome's `css_include` and
+  `js_include` options. The generated firmware HTML references only `/0.css` and `/0.js`.
+- The JavaScript consumes ESPHome's **`/events` server-sent event stream** for initial states and
+  live updates. If the stream is unavailable, it falls back to the documented REST entity endpoints.
+- The interface includes live metric cards, a wind-direction compass, UV and RSSI gauges, rain
+  counter/session delta, heat index in warm conditions, cardinal wind direction, weather indicators,
+  frame-rate estimation, receiver uptime, transmitter/last-seen information, and the last raw frame.
+- **No demo data is generated.** Every displayed measurement comes from an ESPHome entity update.
 
-openHAB remains the primary UI and automation engine; the local page is for stand-alone viewing,
-bring-up diagnostics and quick glances. MQTT can be added in parallel if ever needed.
+Copy the complete `esphome/` configuration directory, including **`web/` and `vendor/`**, when
+installing the firmware. The dashboard includes and the local decoder path are relative to the YAML
+file; no GitHub fetch is needed for the vendored decoder.
 
-## Backlog: additional computing (prioritize during/after bring-up)
+## Charts and history
 
-- **Pressure tendency → storm warning.** No new hardware needed: use the **existing BME680 nodes'**
-  pressure entities in openHAB (persist history, compute 3 h tendency, alert on rapid drops).
-  The outdoor station itself has no barometer.
-- Daily min/max, maximum gust today, rain-event detection (template sensors + `total_increasing`).
-- **Data-quality diagnostics:** packet rate, RSSI trend, missed-frame alert (the component already
-  provides `online` with timeout, `rssi`, `last_seen`, `unknown_devices`).
-- Local history/trend graphs (ESPHome has no long-term storage; keep history in openHAB or add an
-  SD card via ESPHome's `sd_card` component).
-- Frost/ice warning from temperature + humidity; heat index in summer (template sensors).
+Three dependency-free Canvas charts show real samples:
+
+1. Temperature and dew point (°C).
+2. Wind average and gust (m/s).
+3. Relative humidity (%).
+
+The range selector offers **15 minutes**, **1 hour**, and **all available samples**. Samples are
+stored in the browser's `localStorage`, capped at **720 points** (about 2.4 hours at one frame every
+12 seconds), and can be cleared from the diagnostics panel. History is therefore **per browser and
+per device**, not a multi-user or device-side time series. A reload in the same browser retains it;
+another browser starts with its own history.
+
+**openHAB remains the long-term history and alerting system.** Its built-in persistence and Main UI
+widgets are still the right place for days/weeks of trends, rain totals, pressure tendency from the
+existing BME680 nodes, and notifications.
+
+## Derived values and diagnostics
+
+- **Dew point** and **Beaufort wind force** are template sensors computed on the receiver, so they are
+  available to the dashboard, ESPHome, and openHAB alike.
+- Heat index, cardinal direction, UV category, signal quality, recent frame rate, and browser-local
+  rain delta are presentation-layer calculations in `dashboard.js`; they do not create new native
+  API entities.
+- `Frames Received` and `Last Raw Frame` remain native entities for RF bring-up and openHAB
+  diagnostics. The dashboard also exposes them directly.
+- The optional [`esphome/optional/oled-ssd1306.yaml`](../esphome/optional/oled-ssd1306.yaml) package
+  remains disabled until the planned display is installed.
+
+## Backlog: additional computing
+
+- **Pressure tendency → storm warning:** use the existing BME680 pressure entities in openHAB;
+  the outdoor station has no barometer.
+- Daily min/max, maximum gust today, and rain-event detection in openHAB using persisted history and
+  `total_increasing` semantics.
+- Missed-frame/stale-data alerts in openHAB using `online`, `last_seen`, and the frame-counter
+  derivative. The dashboard's recent-rate estimate is a visual aid, not a persistent alarm.
+- Device-side history only if a future requirement needs charts independent of a browser; it would
+  require additional firmware storage and is intentionally not added now.
 
 ## Constraints
 
-- The web page needs **Wi-Fi**, i.e. it only makes sense with the receiver **indoors** (another
-  argument against a battery node at the mast).
-- History and alerting logic belong in openHAB where possible; keep the receiver firmware simple.
+- The dashboard needs **Wi-Fi** and a JavaScript-capable browser; this fits the confirmed indoor,
+  USB-powered receiver placement.
+- Browser-local charts are not a backup or a substitute for openHAB persistence.
+- The SX1262 packet engine cannot provide a spectrum/waterfall view; use an RTL-SDR with `rtl_433`
+  for that separate diagnostic.
+- LAN hardening (`web_server` authentication and OTA encryption) remains a separate hardening task.
+
+## Verification performed
+
+- `esphome config` on **ESPHome 2026.12.3**: valid for the base configuration and the configuration
+  with the optional OLED package.
+- Full `esphome compile` on **ESP-IDF 6.1.1**: successful; dashboard build uses **47.0% flash**
+  (863007 / 1835008 bytes) and **31.4% RAM** (107303 / 341760 bytes).
+- Generated C++ contains the embedded index, CSS, and JavaScript resources and no `oi.esphome.io`
+  asset reference.
+- `node --check` passes; jsdom smoke tests with simulated SSE and REST-fallback frames verified live
+  cards, UV/rain panels, compass, online status, raw frame, uptime, and history sampling. A raw-only
+  frame without decoded weather updates correctly adds no chart point.
+- The locally vendored decoder passes **1556/1556** upstream golden vectors. Its GPL-3.0 and
+  rtl_433 GPL-2.0-or-later notices are preserved; see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+- Hardware RF reception and browser testing on the physical XIAO remain pending.

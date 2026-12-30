@@ -36,7 +36,7 @@ flowchart LR
   S["🌡️ Bresser 7-in-1 outdoor sensor<br/>3× AA + small solar panel"] -->|"868.3 MHz FSK · every ~12 s"| R["📡 XIAO ESP32-S3 + Wio-SX1262<br/>ESPHome receiver · indoors"]
   R -->|"native API :6053"| O["🏠 openHAB 5.3<br/>ESPHome binding"]
   O -->|"dashboards · alerts · history"| U["📊 Main UI widgets<br/>built-in persistence"]
-  R -->|"HTTP :80"| W["🌐 Local web page<br/>live values + raw frames"]
+  R -->|"HTTP :80"| W["🌐 Custom local dashboard<br/>live values · charts · raw frames"]
   R -->|"OTA · logs · config"| D["🛠️ ESPHome dashboard"]
 
   classDef sensor fill:#fff3cd,stroke:#e0a800,stroke-width:2px,color:#333;
@@ -50,9 +50,9 @@ flowchart LR
 ```
 
 The outdoor sensor's frames are captured by ESPHome's official `sx126x` radio component and decoded
-by [`esphome-bresser`](https://github.com/elemakil/esphome-bresser), a validated external component.
-The result is ordinary ESPHome entities in openHAB — plus derived values and RF diagnostics computed
-on the device.
+by [`esphome-bresser`](https://github.com/elemakil/esphome-bresser), vendored unchanged under
+`esphome/vendor/` so the active firmware needs no GitHub component fetch. The result is ordinary
+ESPHome entities in openHAB — plus derived values and RF diagnostics computed on the device.
 
 ## 🌡️ What you get
 
@@ -64,6 +64,11 @@ on the device.
 verify reception, inspect the actual Bresser payload, and diagnose RF problems before building
 dashboards or automations.
 
+The port-80 page is a **custom responsive dashboard**, not the stock ESPHome list: live cards, a wind
+compass, UV/RSSI gauges, weather indicators, raw diagnostics, and real-data Canvas charts. It uses
+embedded local CSS/JS with SSE updates and REST fallback—no CDN or extra server. Charts retain up to
+720 samples in the current browser; openHAB remains the long-term history and alerting layer.
+
 ## 🚀 Quick start
 
 ### 1️⃣ Prepare the receiver
@@ -71,13 +76,16 @@ Use a **XIAO ESP32-S3 + Wio-SX1262 868 MHz** kit with the antenna attached. Plac
 directly below the roof-mounted sensor**, and power it over USB.
 
 ### 2️⃣ Add the ESPHome configuration
-Copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml) and
-[`esphome/secrets.yaml.example`](esphome/secrets.yaml.example) into your ESPHome configuration
-directory, rename the example to `secrets.yaml`, and fill in your Wi-Fi/API secrets.
+Copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
+[`esphome/secrets.yaml.example`](esphome/secrets.yaml.example), and the complete
+[`esphome/web/`](esphome/web/) **and [`esphome/vendor/`](esphome/vendor/)** directories into your
+ESPHome configuration directory, preserving the relative paths. Rename the example to `secrets.yaml`
+and fill in your Wi-Fi/API secrets. The decoder loads locally; no GitHub component fetch is needed.
 
 ### 3️⃣ Flash and explore
-Flash through the ESPHome dashboard or USB. Open the local web page on **port 80** and watch
-**Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds.
+Flash through the ESPHome dashboard or USB. Open the custom dashboard on **port 80** and watch
+**Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
+charts start recording real samples in that browser; use openHAB for long-term history.
 
 ### 4️⃣ Connect openHAB
 Add the device through openHAB's **ESPHome binding** using the native API on **port 6053**. Import
@@ -92,7 +100,8 @@ Main UI widgets, then adjust the item names in the widget editor.
 | Area | State | Evidence / next action |
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; latest build: **46.3% flash**, **31.4% RAM** |
+| Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; latest dashboard build: **47.0% flash**, **31.4% RAM** |
 | RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
 | openHAB integration | 🟡 **Pending** | Install the 5.3-compatible ESPHome binding and confirm entities on port `6053` |
 | OLED display | ⚪ **Optional** | SSD1306 package is ready but disabled by default |
@@ -104,7 +113,7 @@ Main UI widgets, then adjust the item names in the widget editor.
 
 | 🛠️ Build & operate | 📡 Understand the radio link | 📈 Visualize & expand |
 |---|---|---|
-| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local web page](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md) |
+| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md) |
 
 ## 🧭 Design decisions
 
@@ -112,15 +121,21 @@ Main UI widgets, then adjust the item names in the widget editor.
 |---|---|
 | **Indoor, USB-powered receiver** | Avoids battery/voltage changes to the outdoor station and keeps the receiver easy to flash and debug |
 | **ESPHome firmware** | Dashboard management, OTA, local web entities, and a native API that fits the openHAB binding |
-| **Validated decoder reuse** | Builds on `elemakil/esphome-bresser` instead of maintaining a new Bresser decoder (GPL-3.0) |
-| **ESPHome web page + Main UI widgets** | Live/raw data locally, with openHAB dashboards and built-in persistence — no separate metrics stack |
+| **Validated decoder reuse** | Uses the unchanged, locally vendored `elemakil/esphome-bresser` snapshot instead of maintaining a new decoder; upstream licenses and attribution are preserved |
+| **Custom ESPHome dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
 | **Dedicated DIY nodes for expansion** | Additional measurements stay independent of the sealed outdoor station and its power budget |
 
 ## 🙏 Credits
 
-- Protocol reverse engineering: [rtl_433](https://github.com/merbanan/rtl_433) contributors.
+- Original Bresser protocol decoder: **Christian W. Zuckschwerdt (2019)** and the
+  [rtl_433](https://github.com/merbanan/rtl_433) contributors (GPL-2.0-or-later), as preserved in the
+  vendored decoder header.
 - Radio settings and Arduino reference library: [matthias-bs/BresserWeatherSensorReceiver](https://github.com/matthias-bs/BresserWeatherSensorReceiver).
-- ESPHome decoder component: [elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser) (GPL-3.0).
+- ESPHome decoder component: [elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser)
+  (upstream maintainer `elemakil`; initial commit author Fabian Wilk), vendored unchanged at v1.0.0,
+  commit `a415909a4973306ce429d46db9863c211161a778` (GPL-3.0).
+- **Licenses and full attribution:** [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), including
+  the upstream GPL-3.0 text and the separate rtl_433 GPL-2.0 text.
 - ESPHome `sx126x` radio component and `seeed_xiao_esp32s3` board support: [ESPHome](https://esphome.io).
 - Pin mapping cross-check: [Meshtastic firmware](https://github.com/meshtastic/firmware) `seeed_xiao_s3` variant and the [Seeed Studio wiki](https://wiki.seeedstudio.com/xiao_esp32s3_&_wio_SX1262_kit_for_meshtastic/).
 - openHAB ESPHome binding: [seime/openhab-esphome](https://github.com/seime/openhab-esphome).

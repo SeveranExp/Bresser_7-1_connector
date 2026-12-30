@@ -1,0 +1,27 @@
+# Secrets: never commit
+secrets.yaml
+
+# ESPHome / PlatformIO build output
+.esphome/
+.pio/
+*.bin
+*.elf
+*.map
+
+# Scratch output of tools/ and tests/
+build/
+tools/config_test/work/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

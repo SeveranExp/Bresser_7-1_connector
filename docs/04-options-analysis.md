@@ -44,9 +44,13 @@ Initially assumed impossible ("ESPHome has no SX1262/Bresser component"). Resear
   Bresser decoder on top of it (SX126x/SX127x/CC1101), validated against rtl_433 on 1556 frames and
   on real hardware.
 
-**Decision (session 2, supersedes session 1):** firmware = **ESPHome** with the external `bresser`
+**Decision (session 2, supersedes session 1):** firmware = **ESPHome** with the `bresser`
 component, tailored YAML for the XIAO, native API → openHAB ESPHome binding, local `web_server`,
 derived values as template sensors. The plain-Arduino sketch path is kept only as a fallback
 (compile-tested in session 1, see `05-xiao-receiver-plan.md`). Details: `08-esphome-integration.md`.
+
+**Session 9 update:** the validated `v1.0.0` component is now vendored unchanged under
+`esphome/vendor/esphome-bresser/`; the active YAML loads that local copy. Upstream licenses and
+attribution are preserved in `THIRD_PARTY_NOTICES.md`.
 
 **Decision (session 1, historical):** option A with Arduino `BresserWeatherSensorReceiver` + MQTT.
