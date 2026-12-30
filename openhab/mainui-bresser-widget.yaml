@@ -1,0 +1,122 @@
+# openHAB Main UI widget template: "Bresser 7-in-1 · 868 MHz sniffing"
+#
+# Usage: Main UI → Developer Tools → Widgets → "+" → paste this YAML (or create a
+# widget and paste into its code tab), then add it to a page. Replace the item
+# names with your own (mapping table in docs/09-visualization.md).
+#
+# Notes:
+# - Label items with action: analyze open openHAB's built-in analysis window, which
+#   uses openHAB's built-in persistence (rrd4j by default) — no extra software.
+# - The chart block at the bottom is a STARTING POINT: the widget editor validates
+#   it; adjust items/period/service there if your setup differs.
+# - Raw frame hex and frame counter are the 868 MHz sniffing diagnostics.
+
+component: f7-card
+config:
+  title: "Bresser 7-in-1 · 868 MHz sniffing"
+slots:
+  default:
+    - component: f7-list
+      slots:
+        default:
+          - component: oh-label-item
+            config:
+              item: bresser_temperature
+              title: "Outdoor temperature"
+              icon: "oh:temperature"
+              action: analyze
+              actionItem: bresser_temperature
+          - component: oh-label-item
+            config:
+              item: bresser_humidity
+              title: "Outdoor humidity"
+              icon: "oh:humidity"
+              action: analyze
+              actionItem: bresser_humidity
+          - component: oh-label-item
+            config:
+              item: bresser_dew_point
+              title: "Dew point (computed on XIAO)"
+              icon: "oh:temperature_hot"
+              action: analyze
+              actionItem: bresser_dew_point
+          - component: oh-label-item
+            config:
+              item: bresser_wind_bft
+              title: "Wind force (Beaufort)"
+              icon: "oh:wind"
+          - component: oh-label-item
+            config:
+              item: bresser_wind_direction
+              title: "Wind direction"
+              icon: "oh:compass"
+          - component: oh-label-item
+            config:
+              item: bresser_rain
+              title: "Rain counter (mm)"
+              icon: "oh:rain"
+              action: analyze
+              actionItem: bresser_rain
+          - component: oh-label-item
+            config:
+              item: bresser_uv_index
+              title: "UV index"
+              icon: "oh:sun"
+          - component: oh-label-item
+            config:
+              item: bresser_illuminance
+              title: "Illuminance (lux)"
+              icon: "oh:lightbulb"
+          - component: oh-label-item
+            config:
+              item: bresser_rssi
+              title: "RF signal (RSSI, dBm)"
+              icon: "oh:network"
+              action: analyze
+              actionItem: bresser_rssi
+          - component: oh-label-item
+            config:
+              item: bresser_frames_received
+              title: "Frames received (sniffing counter)"
+              icon: "oh:code"
+          - component: oh-label-item
+            config:
+              item: bresser_last_raw_frame
+              title: "Last raw frame (hex)"
+              icon: "oh:code"
+          - component: oh-label-item
+            config:
+              item: bresser_battery_low
+              title: "Sensor battery low"
+              icon: "oh:battery"
+          - component: oh-label-item
+            config:
+              item: bresser_online
+              title: "Receiver online"
+              icon: "oh:status"
+    - component: f7-card-content
+      slots:
+        default:
+          - component: oh-gauge-item
+            config:
+              item: bresser_wind_speed
+              title: "Wind speed"
+              min: 0
+              max: 30
+              units: "m/s"
+          - component: oh-gauge-item
+            config:
+              item: bresser_wind_gust
+              title: "Wind gust"
+              min: 0
+              max: 40
+              units: "m/s"
+    # Optional history chart — built-in persistence (rrd4j by default), no Grafana.
+    # Starting point only: adjust items/period/service in the widget editor.
+    - component: oh-chart
+      config:
+        label: "Temperature & wind speed (last 8 h)"
+        items: "bresser_temperature,bresser_wind_speed"
+        period: 8h
+        service: rrd4j
+        chartType: line

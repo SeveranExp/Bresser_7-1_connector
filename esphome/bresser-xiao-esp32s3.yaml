@@ -1,0 +1,253 @@
+# Bresser 7-in-1 -> ESPHome receiver
+# Board: Seeed XIAO ESP32-S3 + Wio-SX1262 (868 MHz) — the Meshtastic kit.
+#
+# Decoder: elemakil/esphome-bresser (GPL-3.0), an external component that listens
+# on ESPHome's official sx126x radio component and decodes Bresser frames
+# (decoder validated by its author against rtl_433 on 1556 payloads and on a real
+# 7-in-1 station). Radio settings below are the ones that component documents as
+# known-good for Bresser frames; pins are for the XIAO ESP32-S3 + Wio-SX1262 kit
+# (from Meshtastic's seeed_xiao_s3 variant and Seeed's B2B documentation).
+#
+# Data paths: native API -> openHAB ESPHome binding (port 6053), local web page
+# on port 80, ESPHome dashboard (logs/OTA). MQTT can be added if needed.
+
+substitutions:
+  name: bresser-receiver
+  friendly_name: Bresser Receiver
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.10.0
+  # Note: no esphome: devices: sub-devices here — that schema gained a required
+  # 'relation' option after the component's examples were written, and sub-devices
+  # are a Home Assistant cosmetic that openHAB does not use.
+
+esp32:
+  board: seeed_xiao_esp32s3
+  framework:
+    type: esp-idf
+
+external_components:
+  # Pinned to the v1.0.0 release for reproducibility; move to @main to track updates.
+  - source: github://elemakil/esphome-bresser@v1.0.0
+    components: [bresser]
+
+logger:
+
+# Counter for the 868 MHz sniffing diagnostics below (frames since boot).
+globals:
+  - id: frame_counter
+    type: int
+    restore_value: false
+    initial_value: "0"
+
+# Native API: used by the openHAB ESPHome binding and the ESPHome dashboard.
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+# Note: ESPHome warns that an OTA password costs flash/RAM; on this board that is
+# negligible. To use encryption instead, replace `password:` with
+# `encryption: { key: !secret ota_encryption_key }` and add that secret.
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Local web page with all entities (the "own dashboard" idea, no custom code).
+web_server:
+  port: 80
+
+# Wall-clock time for the `last_seen` entity (SNTP; no Home Assistant needed).
+time:
+  - platform: sntp
+    id: sntp_time
+
+# --- Radio ------------------------------------------------------------------
+# XIAO ESP32-S3 + Wio-SX1262 kit pin mapping (Meshtastic seeed_xiao_s3 variant):
+#   SCK=GPIO7, MISO=GPIO8, MOSI=GPIO9, CS=GPIO41, RST=GPIO42, BUSY=GPIO40,
+#   DIO1=GPIO39, DIO2=GPIO38 (antenna switch), TCXO 1.8 V on DIO3.
+# Shared I2C bus for the optional OLED add-on in esphome/optional/.
+# Harmless when nothing is connected; needed once the display is enabled.
+i2c:
+  id: bus_a
+  sda: GPIO5
+  scl: GPIO6
+  scan: true
+
+spi:
+  clk_pin: GPIO7
+  miso_pin: GPIO8
+  mosi_pin: GPIO9
+
+sx126x:
+  id: radio
+  cs_pin: GPIO41
+  rst_pin: GPIO42
+  busy_pin: GPIO40
+  dio1_pin: GPIO39
+  hw_version: sx1262
+
+  rf_switch: true      # SX1262 DIO2 drives the antenna switch
+  tcxo_voltage: 1_8V   # DIO3 supplies the TCXO (omitting this = no reception)
+  tcxo_delay: 5ms
+
+  # Bresser FSK profile (CRC and whitening OFF on purpose: the decoder does its
+  # own XOR-0xAA de-whitening and checks the frame's LFSR-16 digest).
+  modulation: FSK
+  frequency: 868.3MHz
+  bitrate: 8210
+  deviation: 57.1kHz
+  bandwidth: 234_3kHz
+  shaping: NONE
+  sync_value: [0xAA, 0xAA, 0x2D, 0xD4]  # 2 preamble bytes + Bresser sync word
+  preamble_size: 2
+  preamble_detect: 1
+  payload_length: 32                    # decoder needs >= 25 bytes
+  crc_enable: false
+  whitening_enable: false
+  rx_start: true
+
+  # Sniffing diagnostics: hex dump of every packet (decoded or not), plus a frame
+  # counter and the last raw frame as entities (visible in openHAB and the web page).
+  on_packet:
+    then:
+      - lambda: |-
+          char hex[format_hex_size(64)];
+          format_hex_to(hex, x);
+          ESP_LOGD("radio", "rx %u bytes rssi=%.1f %s", (unsigned) x.size(), rssi, hex);
+          id(frame_counter) += 1;
+          id(frames_received).publish_state((float) id(frame_counter));
+          id(last_raw_frame).publish_state(std::string(hex));
+
+# NOTE (bring-up): Meshtastic's variant for this kit also defines
+# SX126X_RXEN = GPIO38 (shared net with LORA_DIO2). ESPHome's sx126x component
+# has no RXEN option. Start with the configuration above; if the radio hears
+# nothing at all, try holding GPIO38 high with this block uncommented:
+# switch:
+#   - platform: gpio
+#     id: radio_rx_enable
+#     name: "Radio RX enable"
+#     internal: true
+#     pin:
+#       number: GPIO38
+#       mode:
+#         output: true
+#     restore_mode: ALWAYS_ON
+
+# --- Decoding ---------------------------------------------------------------
+bresser:
+  id: bresser_hub
+  radio_id: radio
+
+# --- Entities ---------------------------------------------------------------
+sensor:
+  # Sniffing diagnostic: total 868 MHz frames heard since boot (rate = derivative
+  # in openHAB; expected ~5 frames/min from one 7-in-1 station).
+  - platform: template
+    name: "Frames Received"
+    id: frames_received
+    unit_of_measurement: "frames"
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  - platform: bresser
+    model: bresser_7in1
+    temperature:
+      name: "Temperature"
+      id: bresser_temperature
+    humidity:
+      name: "Humidity"
+      id: bresser_humidity
+    wind_speed:
+      name: "Wind Speed"
+      id: bresser_wind_speed
+    wind_gust:
+      name: "Wind Gust"
+      id: bresser_wind_gust
+    wind_direction:
+      name: "Wind Direction"
+    rain:
+      name: "Rain"
+      id: bresser_rain
+    illuminance:
+      name: "Illuminance"
+    uv_index:
+      name: "UV Index"
+      id: bresser_uv_index
+    rssi:
+      name: "Signal"
+
+  # Derived values computed on the receiver — no extra hardware required.
+  - platform: template
+    name: "Dew Point"
+    id: dew_point
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: |-
+      float t = id(bresser_temperature).state;
+      float h = id(bresser_humidity).state;
+      if (isnan(t) || isnan(h) || h <= 0.0f) return NAN;
+      const float a = 17.27f, b = 237.7f;  // Magnus formula
+      float alpha = (a * t) / (b + t) + log(h / 100.0f);
+      return (b * alpha) / (a - alpha);
+
+  - platform: template
+    name: "Wind Force"
+    id: wind_bft
+    unit_of_measurement: "bft"
+    icon: "mdi:weather-windy"
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: |-
+      float v = id(bresser_wind_speed).state;
+      if (isnan(v)) return NAN;
+      const float limits[12] = {0.3f, 1.6f, 3.4f, 5.5f, 8.0f, 10.8f,
+                                13.9f, 17.2f, 20.8f, 24.5f, 28.5f, 32.7f};
+      int bft = 0;
+      for (int i = 0; i < 12; i++) {
+        if (v >= limits[i]) bft = i + 1;
+      }
+      return (float) bft;
+
+binary_sensor:
+  - platform: bresser
+    model: bresser_7in1
+    battery_low:
+      name: "Battery Low"
+    startup:
+      name: "Startup"
+    online:
+      name: "Online"
+
+text_sensor:
+  # Sniffing diagnostic: raw hex of the last 868 MHz frame heard (decoded or not).
+  - platform: template
+    name: "Last Raw Frame"
+    id: last_raw_frame
+    icon: "mdi:code-tags"
+    entity_category: diagnostic
+
+  - platform: bresser
+    model: bresser_7in1
+    last_seen:
+      name: "Last Seen"
+    transmitter_id:
+      name: "Transmitter ID"
+  - platform: bresser
+    unknown_devices:
+      name: "Unknown Bresser devices"
+
+# Optional add-on (see esphome/optional/) — uncomment to enable:
+# packages:
+#   oled: !include optional/oled-ssd1306.yaml   # SSD1306 display (planned purchase)
+# Note: no dedicated pressure sensor on the XIAO — pressure/tendency comes from the
+# existing BME680 ESPHome nodes via openHAB (see docs/09-visualization.md).

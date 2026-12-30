@@ -1,0 +1,35 @@
+# Optional add-on: SSD1306 OLED (128x64, I2C address 0x3C) status display.
+# Enable in the main YAML by uncommenting the `packages:` block at the bottom.
+# Requires the shared `i2c:` bus `bus_a` (GPIO5/GPIO6) defined in the main YAML.
+# User plans to buy the display later — this package is ready but NOT enabled by default.
+
+font:
+  - file: "gfonts://Roboto"
+    id: oled_font
+    size: 10
+
+display:
+  - platform: ssd1306_i2c
+    model: "SSD1306 128x64"
+    address: 0x3C
+    i2c_id: bus_a
+    id: oled_display
+    update_interval: 10s
+    lambda: |-
+      it.printf(0, 0, id(oled_font), "Bresser 7-in1");
+      if (id(bresser_temperature).has_state()) {
+        it.printf(0, 12, id(oled_font), "T %.1fC H %.0f%%",
+                  id(bresser_temperature).state, id(bresser_humidity).state);
+      }
+      if (id(dew_point).has_state()) {
+        it.printf(0, 24, id(oled_font), "Dew %.1fC Bft %.0f",
+                  id(dew_point).state, id(wind_bft).state);
+      }
+      if (id(bresser_wind_speed).has_state()) {
+        it.printf(0, 36, id(oled_font), "Wind %.1f gust %.1f",
+                  id(bresser_wind_speed).state, id(bresser_wind_gust).state);
+      }
+      if (id(bresser_rain).has_state()) {
+        it.printf(0, 48, id(oled_font), "Rain %.1fmm UV %.1f",
+                  id(bresser_rain).state, id(bresser_uv_index).state);
+      }
