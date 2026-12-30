@@ -5,7 +5,7 @@
 <h1 align="center">🌦️ Bresser 7-in-1 → ESPHome → openHAB</h1>
 
 <p align="center">
-  <strong>Turn an RF-only weather station into a local, live dashboard.</strong><br/>
+  <strong>Turn an RF-only weather station into a local analytics node and live dashboard.</strong><br/>
   A Seeed XIAO ESP32-S3 + Wio-SX1262 listens on <strong>868.3 MHz</strong>, ESPHome decodes the
   Bresser frames, and openHAB receives everything over the <strong>native API</strong>.
 </p>
@@ -27,7 +27,7 @@
 
 | 📡 Radio link | 🔁 Frame cadence | 📍 Receiver placement | 🔌 Receiver power | ☁️ Cloud dependency |
 |---|---|---|---|---|
-| **868.3 MHz FSK** | **~12 seconds** | **Indoors, below the roof sensor** | **USB** | **None** |
+| **868.3 MHz FSK** | **~12 seconds** | **Indoors, below the roof sensor** | **USB** | **None by default** · optional OpenWeatherMap |
 
 ## 📡 Architecture
 
@@ -36,8 +36,11 @@ flowchart LR
   S["🌡️ Bresser 7-in-1 outdoor sensor<br/>3× AA + small solar panel"] -->|"868.3 MHz FSK · every ~12 s"| R["📡 XIAO ESP32-S3 + Wio-SX1262<br/>ESPHome receiver · indoors"]
   R -->|"native API :6053"| O["🏠 openHAB 5.3<br/>ESPHome binding"]
   O -->|"dashboards · alerts · history"| U["📊 Main UI widgets<br/>built-in persistence"]
-  R -->|"HTTP :80"| W["🌐 Custom local dashboard<br/>live values · charts · raw frames"]
+  R -->|"HTTP :80"| W["🌐 Bresser dashboard<br/>live values · analytics · charts · raw frames"]
   R -->|"OTA · logs · config"| D["🛠️ ESPHome dashboard"]
+  B["🌡️ Existing BME68x nodes"] --> O
+  Q["🌐 OpenWeatherMap · optional"] --> O
+  O -->|"selected pressure · MQTT"| R
 
   classDef sensor fill:#fff3cd,stroke:#e0a800,stroke-width:2px,color:#333;
   classDef radio fill:#d1ecf1,stroke:#0c5460,stroke-width:2px,color:#333;
@@ -58,16 +61,17 @@ ESPHome entities in openHAB — plus derived values and RF diagnostics computed 
 
 | 🌡️ Climate | 💨 Wind | 🌧️ Rain & light | 📶 Radio health |
 |---|---|---|---|
-| Temperature<br/>Humidity<br/>**Dew point** · derived | Average speed + gust<br/>Direction<br/>**Beaufort scale** · derived | Rain counter<br/>UV index<br/>Illuminance (lux) | RSSI<br/>Frame counter<br/>Last raw frame (hex)<br/>Battery / online status |
+| Temperature<br/>Humidity<br/>**Dew point** · derived<br/>**Pressure + 3 h tendency** · MQTT input | Average speed + gust<br/>Direction<br/>**10 min mean + circular direction**<br/>**Gust factor + lull** | **Rain rate + event totals**<br/>UV index<br/>Illuminance (lux) | RSSI<br/>**Estimated frame loss + jitter**<br/>Raw frames · battery / online status |
 
 **Sniffing is part of the feature set.** The raw-frame and frame-counter entities make it possible to
 verify reception, inspect the actual Bresser payload, and diagnose RF problems before building
 dashboards or automations.
 
-The port-80 page is a **custom responsive dashboard**, not the stock ESPHome list: live cards, a wind
+The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, a wind
 compass, UV/RSSI gauges, weather indicators, raw diagnostics, and real-data Canvas charts. It uses
-embedded local CSS/JS with SSE updates and REST fallback—no CDN or extra server. Charts retain up to
-720 samples in the current browser; openHAB remains the long-term history and alerting layer.
+embedded local CSS/JS with SSE updates and REST fallback—no CDN or extra server. The XIAO also
+computes rain, wind, RF-link, and pressure analytics and keeps bounded raw/five-minute history.
+Browser charts retain 720 samples; openHAB remains the long-term history and alerting layer.
 
 ## 🚀 Quick start
 
@@ -78,19 +82,24 @@ directly below the roof-mounted sensor**, and power it over USB.
 ### 2️⃣ Add the ESPHome configuration
 Copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
 [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example), and the complete
-[`esphome/web/`](esphome/web/) **and [`esphome/vendor/`](esphome/vendor/)** directories into your
+[`esphome/includes/`](esphome/includes/), [`esphome/web/`](esphome/web/) **and
+[`esphome/vendor/`](esphome/vendor/)** directories into your
 ESPHome configuration directory, preserving the relative paths. Rename the example to `secrets.yaml`
-and fill in your Wi-Fi/API secrets. The decoder loads locally; no GitHub component fetch is needed.
+and fill in your Wi-Fi/API/OTA/MQTT secrets. The dashboard assets are named `bresser-dashboard.css` and
+`bresser-dashboard.js` so other ESPHome nodes can use different names. The decoder loads locally;
+no GitHub component fetch is needed.
 
 ### 3️⃣ Flash and explore
-Flash through the ESPHome dashboard or USB. Open the custom dashboard on **port 80** and watch
+Flash through the ESPHome dashboard or USB. Open the Bresser dashboard on **port 80** and watch
 **Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
 charts start recording real samples in that browser; use openHAB for long-term history.
 
 ### 4️⃣ Connect openHAB
 Add the device through openHAB's **ESPHome binding** using the native API on **port 6053**. Import
 [`openhab/mainui-bresser-widget.yaml`](openhab/mainui-bresser-widget.yaml) as a starting point for
-Main UI widgets, then adjust the item names in the widget editor.
+Main UI widgets, then adjust the item names in the widget editor. To feed pressure back to the XIAO,
+follow [analytics and pressure setup](docs/12-analytics-and-pressure.md) and select one BME68x or
+OpenWeatherMap source in openHAB.
 
 📖 **Next:** [full ESPHome walkthrough](docs/08-esphome-integration.md) ·
 [bring-up checklist](docs/07-next-steps.md) · [visualization guide](docs/09-visualization.md)
@@ -101,7 +110,8 @@ Main UI widgets, then adjust the item names in the widget editor.
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
 | Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; latest dashboard build: **47.0% flash**, **31.4% RAM** |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **55.5% flash (1018207 bytes)**, **48.0% RAM (163879 bytes)** |
+| On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, and simulated dashboard analytics/history checks pass |
 | RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
 | openHAB integration | 🟡 **Pending** | Install the 5.3-compatible ESPHome binding and confirm entities on port `6053` |
 | OLED display | ⚪ **Optional** | SSD1306 package is ready but disabled by default |
@@ -113,7 +123,7 @@ Main UI widgets, then adjust the item names in the widget editor.
 
 | 🛠️ Build & operate | 📡 Understand the radio link | 📈 Visualize & expand |
 |---|---|---|
-| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md) |
+| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md)<br/>[12 — Analytics & pressure](docs/12-analytics-and-pressure.md) |
 
 ## 🧭 Design decisions
 
@@ -122,7 +132,8 @@ Main UI widgets, then adjust the item names in the widget editor.
 | **Indoor, USB-powered receiver** | Avoids battery/voltage changes to the outdoor station and keeps the receiver easy to flash and debug |
 | **ESPHome firmware** | Dashboard management, OTA, local web entities, and a native API that fits the openHAB binding |
 | **Validated decoder reuse** | Uses the unchanged, locally vendored `elemakil/esphome-bresser` snapshot instead of maintaining a new decoder; upstream licenses and attribution are preserved |
-| **Custom ESPHome dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
+| **Bresser dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
+| **On-device analytics + openHAB pressure selector** | Rolling weather/RF calculations and bounded history run on the S3; one consistent BME68x or OpenWeatherMap pressure source arrives over MQTT |
 | **Dedicated DIY nodes for expansion** | Additional measurements stay independent of the sealed outdoor station and its power budget |
 
 ## 🙏 Credits

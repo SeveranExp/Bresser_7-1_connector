@@ -17,7 +17,7 @@ it from `esphome/vendor/esphome-bresser/components`, so no GitHub fetch is neede
 
 The vendored snapshot is intentionally unchanged. If custom decoder behaviour is ever needed, make
 that a separately marked modification while retaining the upstream licenses and attribution. Derived
-values and automations remain YAML; the local dashboard uses embedded CSS/JS assets and needs no
+values and automations remain YAML; the Bresser dashboard uses embedded CSS/JS assets and needs no
 decoder fork (see `06-local-web-page.md`).
 
 ## Architecture
@@ -27,8 +27,10 @@ Bresser 7-in-1 sensor ──868.3 MHz FSK (~12 s)──> XIAO ESP32-S3 + Wio-SX1
                                                     │  ESPHome firmware
                                                     ├─ sx126x (official) : radio packet engine
                                                     ├─ bresser (vendored) : digest check + decode
+                                                    ├─ analytics (local C++) : rain/wind/RF/pressure + history
                                                     ├─ native API :6053 ──> openHAB ESPHome binding
-                                                    ├─ web_server :80 ────> custom local dashboard
+                                                    ├─ MQTT subscription <── selected pressure from openHAB
+                                                    ├─ web_server :80 ────> Bresser dashboard
                                                     └─ dashboard ────────> logs, OTA, config
 ```
 
@@ -76,8 +78,9 @@ validated on SX1262 hardware with a real station:
 ## Files
 
 - [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml) — complete device config
+- [`esphome/includes/](../esphome/includes/) — project-original analytics engine and history handler
 - [`esphome/secrets.yaml.example`](../esphome/secrets.yaml.example) — copy to `secrets.yaml`, fill in
-  (git-ignored). Generate the API key with
+  Wi-Fi, API, OTA, and MQTT values (git-ignored). Generate the API key with
   `python3 -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"`.
 
 ## openHAB integration (openHAB 5.3, released 22 Dec 2026)
@@ -92,8 +95,8 @@ validated on SX1262 hardware with a real station:
   the runtime moved to **Apache Karaf 4.5, Jetty 12 and Jakarta EE 10**, and **Java 21** is required.
   **Marketplace add-ons need a build compiled for 5.3** — so install/update the ESPHome binding from
   the Marketplace *after* upgrading openHAB, and don't reuse an older manually installed .jar.
-- **Fallback (older openHAB):** add ESPHome's `mqtt:` component to the YAML and use the openHAB MQTT
-  binding. Zigbee2MQTT is not involved in either variant.
+- **MQTT pressure input:** already enabled alongside the native API for the selected openHAB pressure
+  source. Discovery is disabled; Zigbee2MQTT is not involved. See `12-analytics-and-pressure.md`.
 - **Nice 5.3 extras for later:** voice satellites with ESPHome hardware, follow-up listening, and
   bring-your-own-LLM (ChatGPT binding/Ollama, MCP add-on) — e.g. a spoken morning weather briefing
   from our own sensor data.
@@ -106,26 +109,27 @@ uncommenting the `packages:` block at the bottom of `esphome/bresser-xiao-esp32s
 - [`esphome/optional/oled-ssd1306.yaml`](../esphome/optional/oled-ssd1306.yaml) — SSD1306 128x64
   display (address 0x3C) showing temp/RH, dew point + Beaufort, wind/gust, rain/UV.
   **Planned purchase, not needed now.**
-- Pressure is **not** measured on the XIAO: your existing **BME680 ESPHome nodes** provide it in
-  openHAB (tendency/storm alerts via persistence — see `09-visualization.md`).
+- Pressure is **not** measured by a new sensor on the XIAO: openHAB publishes one selected
+  **BME680/BME688/BME690** or **OpenWeatherMap** value over MQTT. The receiver computes rate,
+  tendency, staleness, and experimental storm watch — see `12-analytics-and-pressure.md`.
 
 The OLED package was validated together with the base config (`esphome config` on the merged
 configuration).
 
 ## Local dashboard & derived values
 
-- `web_server` on port 80 uses **local embedded assets** (`esphome/web/dashboard.css` and
-  `esphome/web/dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
+- `web_server` on port 80 uses **local embedded assets** (`esphome/web/bresser-dashboard.css` and
+  `esphome/web/bresser-dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
   web server; copy the whole `esphome/` directory so the relative includes resolve.
 - The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
   It provides responsive metric cards, a wind compass, UV/RSSI gauges, rain and weather indicators,
   raw-frame diagnostics, and Canvas trend charts.
-- Charts use real samples stored in the current browser (maximum 720 points, about 2.4 hours at one
-  frame per 12 seconds). They are not device-side or multi-user history; **openHAB persistence** remains
-  the long-term store.
-- The YAML computes **dew point** (Magnus formula) and **wind force in Beaufort** via template
-  sensors. Heat index, cardinal direction, UV category, signal quality, and recent frame rate are
-  dashboard presentation calculations. Details: `06-local-web-page.md` and `09-visualization.md`.
+- Browser charts use up to 720 real samples. Pressure/rain charts also use the XIAO's bounded
+  five-minute aggregates from `/api/bresser/history`; **openHAB persistence** remains the long-term store.
+- The YAML computes **dew point** and **Beaufort** and exposes the local C++ analytics as native
+  entities: rain rate/events, rolling wind statistics, RF health, pressure tendency, and alerts.
+  Heat index, cardinal direction, UV category, and signal quality remain dashboard calculations.
+  Details: `06-local-web-page.md`, `09-visualization.md`, and `12-analytics-and-pressure.md`.
 
 ## Verification performed (research sandbox)
 
@@ -136,18 +140,19 @@ configuration).
   vectors against the recorded rtl_433 outputs; the snapshot remains byte-for-byte unchanged.
 - **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
   (template text sensor) are published from the radio's `on_packet` trigger — raw 868 MHz traffic
-  visible in openHAB and the local dashboard.
+  visible in openHAB and the Bresser dashboard.
 - One schema issue found and fixed during validation: `esphome: devices:` sub-devices now require a
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
-  the shared I²C bus, sniffing diagnostics, local vendored decoder, and embedded dashboard assets
-  (flash **47.0 %**, RAM **31.4 %**). Details in `05` (§ Verification). Visualization: custom ESPHome dashboard + openHAB
+  the shared I²C bus, sniffing diagnostics, local vendored decoder, MQTT pressure input, analytics,
+  history handler, and embedded dashboard assets (flash **55.5 %**, RAM **48.0 %**). Details in `05`
+  (§ Verification). Visualization: Bresser dashboard + openHAB
   Main UI widget template (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for
   long-term charts — see `09`.
 - Dashboard checks: `node --check` passed; generated HTML contains only local `/0.css` and `/0.js`
-  assets; jsdom smoke tests with simulated SSE and REST-fallback frames verified live values, panels,
-  compass, diagnostics, and history sampling. Raw-only frames add no weather sample. Physical
-  RF/browser testing remains pending.
+  assets; jsdom tests cover SSE, REST fallback, raw-only history suppression, new analytics entities,
+  and simulated XIAO history. Host analytics tests and ASan/UBSan pass. Physical RF/broker/browser
+  testing remains pending.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 

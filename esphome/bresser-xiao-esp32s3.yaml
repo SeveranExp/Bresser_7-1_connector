@@ -9,17 +9,27 @@
 # known-good for Bresser frames; pins are for the XIAO ESP32-S3 + Wio-SX1262 kit
 # (from Meshtastic's seeed_xiao_s3 variant and Seeed's B2B documentation).
 #
-# Data paths: native API -> openHAB ESPHome binding (port 6053), custom local
-# dashboard on port 80, ESPHome dashboard (logs/OTA). MQTT can be added if needed.
+# Data paths: native API -> openHAB ESPHome binding (port 6053), Bresser dashboard
+# on port 80, ESPHome dashboard (logs/OTA), and MQTT pressure input from openHAB.
 
 substitutions:
   name: bresser-receiver
   friendly_name: Bresser Receiver
+  transmitter_id: -1
+  pressure_topic: openhab/bresser/pressure
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   min_version: 2026.10.0
+  includes:
+    - includes/bresser_analytics.h
+    - includes/bresser_history_handler.h
+  on_boot:
+    then:
+      - lambda: |-
+          bresser_history_handler.set_analytics(&bresser_analytics);
+          bresser_history_handler.register_handler();
   # Note: no esphome: devices: sub-devices here — that schema gained a required
   # 'relation' option after the component's examples were written, and sub-devices
   # are a Home Assistant cosmetic that openHAB does not use.
@@ -60,19 +70,77 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  discovery: false
+  discover_ip: false
+  on_message:
+    topic: ${pressure_topic}
+    qos: 0
+    then:
+      - lambda: |-
+          char *end = nullptr;
+          const float value = strtof(x.c_str(), &end);
+          if (end == x.c_str()) return;
+          while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+          if (*end != '\0' || !std::isfinite(value)) return;
+          uint32_t epoch = 0;
+          auto now = id(sntp_time).now();
+          if (now.is_valid()) epoch = (uint32_t) now.timestamp;
+          bresser_analytics.process_pressure(value, millis(), epoch);
+
 web_server:
   port: 80
   version: 2
   css_url: ""
   js_url: ""
-  css_include: web/dashboard.css
-  js_include: web/dashboard.js
+  css_include: web/bresser-dashboard.css
+  js_include: web/bresser-dashboard.js
   local: false
 
 # Wall-clock time for the `last_seen` entity (SNTP; no Home Assistant needed).
 time:
   - platform: sntp
     id: sntp_time
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          uint32_t epoch = 0;
+          auto now = id(sntp_time).now();
+          if (now.is_valid()) epoch = (uint32_t) now.timestamp;
+          bresser_analytics.tick(millis(), epoch);
+      - lambda: |-
+          if (!bresser_history_handler.register_handler()) {
+            ESP_LOGW("bresser_history", "Waiting for the web server");
+          }
+      - binary_sensor.template.publish:
+          id: rain_active
+          state: !lambda |-
+            return bresser_analytics.rain_active();
+      - binary_sensor.template.publish:
+          id: wind_lull
+          state: !lambda |-
+            return bresser_analytics.wind_lull();
+      - binary_sensor.template.publish:
+          id: decoded_link_stale
+          state: !lambda |-
+            return bresser_analytics.link_stale();
+      - binary_sensor.template.publish:
+          id: pressure_input_stale
+          state: !lambda |-
+            return bresser_analytics.pressure_stale();
+      - binary_sensor.template.publish:
+          id: pressure_falling_fast
+          state: !lambda |-
+            return bresser_analytics.pressure_falling_fast();
+      - binary_sensor.template.publish:
+          id: storm_watch
+          state: !lambda |-
+            return bresser_analytics.storm_watch();
 
 # --- Radio ------------------------------------------------------------------
 # XIAO ESP32-S3 + Wio-SX1262 kit pin mapping (Meshtastic seeed_xiao_s3 variant):
@@ -150,6 +218,14 @@ sx126x:
 bresser:
   id: bresser_hub
   radio_id: radio
+  on_reading:
+    then:
+      - lambda: |-
+          if (${transmitter_id} >= 0 && x.id != (uint16_t) (${transmitter_id})) return;
+          uint32_t epoch = 0;
+          auto now = id(sntp_time).now();
+          if (now.is_valid()) epoch = (uint32_t) now.timestamp;
+          bresser_analytics.process_reading(x, millis(), epoch);
 
 # --- Entities ---------------------------------------------------------------
 sensor:
@@ -225,6 +301,220 @@ sensor:
       }
       return (float) bft;
 
+  - platform: template
+    name: "Rain Rate 5m"
+    id: rain_rate_5m
+    unit_of_measurement: "mm/h"
+    device_class: precipitation_intensity
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_rate_5m();
+
+  - platform: template
+    name: "Rain Rate 1h"
+    id: rain_rate_1h
+    unit_of_measurement: "mm/h"
+    device_class: precipitation_intensity
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_rate_1h();
+
+  - platform: template
+    name: "Rain Event Total"
+    id: rain_event_total
+    unit_of_measurement: "mm"
+    device_class: precipitation
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_event_total();
+
+  - platform: template
+    name: "Wind Average 10m"
+    id: wind_speed_average_10m
+    unit_of_measurement: "m/s"
+    device_class: wind_speed
+    state_class: measurement
+    icon: "mdi:weather-windy"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.wind_speed_average();
+
+  - platform: template
+    name: "Wind Gust Max 10m"
+    id: wind_gust_max_10m
+    unit_of_measurement: "m/s"
+    device_class: wind_speed
+    state_class: measurement
+    icon: "mdi:weather-windy"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.wind_gust_maximum();
+
+  - platform: template
+    name: "Wind Direction Average 10m"
+    id: wind_direction_average_10m
+    unit_of_measurement: "°"
+    device_class: wind_direction
+    state_class: measurement_angle
+    icon: "mdi:compass"
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.wind_direction_average();
+
+  - platform: template
+    name: "Wind Gust Factor"
+    id: wind_gust_factor
+    state_class: measurement
+    icon: "mdi:weather-windy-variant"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.wind_gust_factor();
+
+  - platform: template
+    name: "Decoded Frames"
+    id: decoded_frames
+    unit_of_measurement: "frames"
+    state_class: total_increasing
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.decoded_frames();
+
+  - platform: template
+    name: "Estimated Frame Loss"
+    id: frame_loss_percent
+    unit_of_measurement: "%"
+    state_class: measurement
+    icon: "mdi:packet-loss"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.frame_loss_percent();
+
+  - platform: template
+    name: "Frame Interval Average"
+    id: frame_interval_average
+    unit_of_measurement: "s"
+    state_class: measurement
+    icon: "mdi:timer-outline"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.frame_interval_average();
+
+  - platform: template
+    name: "Frame Interval Jitter"
+    id: frame_jitter
+    unit_of_measurement: "s"
+    state_class: measurement
+    icon: "mdi:timer-sand"
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.frame_jitter();
+
+  - platform: template
+    name: "RSSI Average 15m"
+    id: rssi_average_15m
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    state_class: measurement
+    icon: "mdi:signal"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rssi_average();
+
+  - platform: template
+    name: "RSSI Minimum 15m"
+    id: rssi_minimum_15m
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    state_class: measurement
+    icon: "mdi:signal-off"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rssi_minimum();
+
+  - platform: template
+    name: "Pressure"
+    id: pressure_input
+    unit_of_measurement: "hPa"
+    device_class: atmospheric_pressure
+    state_class: measurement
+    icon: "mdi:gauge"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.pressure();
+
+  - platform: template
+    name: "Pressure Rate"
+    id: pressure_rate
+    unit_of_measurement: "hPa/h"
+    state_class: measurement
+    icon: "mdi:trending-up"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.pressure_rate();
+
+  - platform: template
+    name: "Pressure Tendency 3h"
+    id: pressure_tendency_3h
+    unit_of_measurement: "hPa"
+    state_class: measurement
+    icon: "mdi:trending-down"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.pressure_tendency();
+
+  - platform: template
+    name: "History Raw Samples"
+    id: history_raw_samples
+    unit_of_measurement: "samples"
+    state_class: measurement
+    icon: "mdi:database"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 30s
+    lambda: |-
+      return bresser_analytics.raw_sample_count();
+
+  - platform: template
+    name: "History Aggregate Samples"
+    id: history_aggregate_samples
+    unit_of_measurement: "samples"
+    state_class: measurement
+    icon: "mdi:database-clock"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 30s
+    lambda: |-
+      return bresser_analytics.aggregate_sample_count();
+
 binary_sensor:
   - platform: bresser
     model: bresser_7in1
@@ -234,6 +524,38 @@ binary_sensor:
       name: "Startup"
     online:
       name: "Online"
+
+  - platform: template
+    name: "Rain Active"
+    id: rain_active
+    icon: "mdi:weather-rainy"
+
+  - platform: template
+    name: "Wind Lull"
+    id: wind_lull
+    icon: "mdi:weather-windy"
+
+  - platform: template
+    name: "Decoded Link Stale"
+    id: decoded_link_stale
+    device_class: problem
+    icon: "mdi:link-variant-off"
+
+  - platform: template
+    name: "Pressure Input Stale"
+    id: pressure_input_stale
+    device_class: problem
+    icon: "mdi:database-alert"
+
+  - platform: template
+    name: "Pressure Falling Fast"
+    id: pressure_falling_fast
+    icon: "mdi:arrow-down-bold"
+
+  - platform: template
+    name: "Storm Watch"
+    id: storm_watch
+    icon: "mdi:alert-outline"
 
 text_sensor:
   # Sniffing diagnostic: raw hex of the last 868 MHz frame heard (decoded or not).
@@ -256,5 +578,5 @@ text_sensor:
 # Optional add-on (see esphome/optional/) — uncomment to enable:
 # packages:
 #   oled: !include optional/oled-ssd1306.yaml   # SSD1306 display (planned purchase)
-# Note: no dedicated pressure sensor on the XIAO — pressure/tendency comes from the
-# existing BME680 ESPHome nodes via openHAB (see docs/09-visualization.md).
+# Pressure is supplied by openHAB over MQTT from a selected BME680/BME688/BME690
+# node or OpenWeatherMap; see docs/12-analytics-and-pressure.md.

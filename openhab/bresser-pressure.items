@@ -1,0 +1,8 @@
+Number:Pressure BresserPressureInput "Selected receiver pressure [%.1f hPa]" <pressure>
+Number:Pressure BresserPressureLocal "Local BME68x pressure [%.1f hPa]" <pressure>
+Number:Pressure BresserPressureOpenWeatherMap "OpenWeatherMap pressure [%.1f hPa]" <pressure>
+Switch BresserPressureUseOpenWeatherMap "Use OpenWeatherMap for receiver pressure" <settings>
+String BresserStormAlert "Bresser storm alert [%s]" <alert>
+String BresserLinkAlert "Bresser link alert [%s]" <alert>
+String BresserPressureAlert "Bresser pressure alert [%s]" <alert>
+String BresserRainAlert "Bresser rain alert [%s]" <alert>

@@ -1,0 +1,53 @@
+rule "Select local pressure for Bresser receiver"
+when
+  Item BresserPressureLocal changed
+then
+  if (BresserPressureUseOpenWeatherMap.state != ON) {
+    BresserPressureInput.postUpdate(BresserPressureLocal.state)
+  }
+end
+
+rule "Select OpenWeatherMap pressure for Bresser receiver"
+when
+  Item BresserPressureOpenWeatherMap changed
+then
+  if (BresserPressureUseOpenWeatherMap.state == ON) {
+    BresserPressureInput.postUpdate(BresserPressureOpenWeatherMap.state)
+  }
+end
+
+rule "Change Bresser receiver pressure source"
+when
+  Item BresserPressureUseOpenWeatherMap changed or
+  System started
+then
+  if (BresserPressureUseOpenWeatherMap.state == ON) {
+    BresserPressureInput.postUpdate(BresserPressureOpenWeatherMap.state)
+  } else {
+    BresserPressureInput.postUpdate(BresserPressureLocal.state)
+  }
+end
+
+rule "Publish selected pressure to Bresser receiver"
+when
+  Item BresserPressureInput changed or
+  Time cron "0 0/5 * * * ?"
+then
+  val numericState = BresserPressureInput.state
+  var hpa = Double.NaN
+  if (numericState instanceof QuantityType) {
+    hpa = (numericState as QuantityType).toUnit("hPa").doubleValue
+  } else if (numericState instanceof Number) {
+    hpa = (numericState as Number).doubleValue
+  }
+  if (!Double.isNaN(hpa) && hpa >= 300.0 && hpa <= 1100.0) {
+    val mqttActions = getActions("mqtt", "mqtt:broker:myBroker")
+    if (mqttActions !== null) {
+      mqttActions.publishMQTT("openhab/bresser/pressure", String.format(java.util.Locale.ROOT, "%.2f", hpa), true)
+    } else {
+      logWarning("bresser-pressure", "MQTT broker action mqtt:broker:myBroker is unavailable")
+    }
+  } else {
+    logWarning("bresser-pressure", "Selected pressure is not a valid hPa value")
+  }
+end

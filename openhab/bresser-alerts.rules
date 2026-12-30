@@ -1,0 +1,50 @@
+rule "Bresser storm watch alert"
+when
+  Item bresser_storm_watch changed
+then
+  if (bresser_storm_watch.state == ON) {
+    BresserStormAlert.postUpdate("Experimental storm watch: falling pressure plus gust or rain confirmation")
+    logWarning("bresser-alerts", "Experimental storm watch is ON")
+  } else {
+    BresserStormAlert.postUpdate("")
+  }
+end
+
+rule "Bresser decoded link alert"
+when
+  Item bresser_decoded_link_stale changed
+then
+  if (bresser_decoded_link_stale.state == ON) {
+    BresserLinkAlert.postUpdate("Decoded Bresser frames are stale")
+    logWarning("bresser-alerts", "Decoded Bresser link is stale")
+  } else {
+    BresserLinkAlert.postUpdate("")
+  }
+end
+
+rule "Bresser pressure input alert"
+when
+  Item bresser_pressure_input_stale changed
+then
+  if (bresser_pressure_input_stale.state == ON) {
+    BresserPressureAlert.postUpdate("Pressure input is missing or stale")
+    logWarning("bresser-alerts", "Bresser pressure input is stale")
+  } else {
+    BresserPressureAlert.postUpdate("")
+  }
+end
+
+rule "Bresser heavy rain alert"
+when
+  Item bresser_rain_rate_5m changed
+then
+  if (bresser_rain_rate_5m.state instanceof Number) {
+    val rate = (bresser_rain_rate_5m.state as Number).doubleValue
+    if (rate >= 10.0) {
+      BresserRainAlert.postUpdate(String.format("Heavy rain: %.1f mm/h over five minutes", rate))
+      logWarning("bresser-alerts", "Heavy rain rate is " + rate + " mm/h")
+    } else if (rate < 5.0) {
+      BresserRainAlert.postUpdate("")
+    }
+  }
+end
