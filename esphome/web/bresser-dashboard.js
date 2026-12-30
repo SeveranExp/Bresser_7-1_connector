@@ -111,6 +111,36 @@ let deviceHistoryLoading = false;
 let layoutEditing = false;
 let layoutDrag = null;
 let layoutStorageAvailable = true;
+let lastFrameAt = null;
+let lastFrameCounter = null;
+let heartbeatTimer = null;
+let instrumentAnimation = null;
+let lastInstrumentAnimationTime = null;
+const reducedMotionQuery = typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-reduced-motion: reduce)")
+  : null;
+const instrumentMotion = {
+  initialized: false,
+  settled: false,
+  direction: 0,
+  targetDirection: 0,
+  speed: 0,
+  targetSpeed: 0,
+  gust: 0,
+  targetGust: 0,
+  uv: 0,
+  targetUv: 0,
+  rssi: -100,
+  targetRssi: -100,
+  windValid: false,
+  uvValid: false,
+  rssiValid: false
+};
+const CARDINAL_LABELS = Object.freeze([["N", 0], ["E", 90], ["S", 180], ["W", 270]]);
+const COMPASS_RINGS = Object.freeze([0.55, 0.82, 1]);
+const EMPTY_WIND_BINS = Object.freeze(Array(16).fill(0));
+const UV_GAUGE = Object.freeze({ minimum: 0, maximum: 12, unit: "UVI", color: "#F2B84B", label: "UV INDEX" });
+const RSSI_GAUGE = Object.freeze({ minimum: -100, maximum: -40, unit: "dBm", color: "#42D39A", label: "RSSI" });
 
 function byId(id) {
   return document.getElementById(id);
@@ -235,11 +265,16 @@ function applyPayload(payload) {
 function recordFrame(payload) {
   const value = payloadNumber(payload);
   if (!Number.isFinite(value)) return;
+  if (lastFrameCounter === value) return;
   const previous = frameEvents[frameEvents.length - 1];
-  if (previous && previous.value === value) return;
   if (previous && value < previous.value) frameEvents.length = 0;
-  frameEvents.push({ time: Date.now(), value });
+  const now = Date.now();
+  frameEvents.push({ time: now, value });
   if (frameEvents.length > 2000) frameEvents.splice(0, frameEvents.length - 2000);
+  lastFrameCounter = value;
+  lastFrameAt = now;
+  updateHeartbeat();
+  scheduleInstrumentAnimation();
 }
 
 function scheduleSample() {
@@ -514,6 +549,24 @@ function render() {
   setStatus("batteryState", batteryLow === null ? "—" : batteryLow ? "Low" : "OK", batteryLow === null ? "" : batteryLow ? "warn" : "good");
   setText("lastSeenState", textFor("lastSeen"));
   setText("transmitterState", textFor("transmitter"));
+  setText("heartbeatFrame", `FRAME ${formatInteger(frames)}`);
+
+  setText("heroTemperature", formatNumber(temperature, 1));
+  setText("heroFeelsLike", formatNumber(feelsLike, 1));
+  setText("heroDewPoint", formatNumber(dewPoint, 1));
+  setText("heroHumidity", formatNumber(humidity, 0));
+  setText("heroPressure", formatNumber(pressureRelative, 1));
+  setText("heroPressureAbsolute", formatNumber(pressure, 1));
+  setText("heroPressureTendency", Number.isFinite(pressureTendency)
+    ? `${pressureTendencyLabel(pressureTendency).toUpperCase()} · ${formatSigned(pressureTendency, 1)} hPa / 3 h`
+    : "TENDENCY · WAITING FOR HISTORY");
+  setStatus("heroStormWatch", boolFor("stormWatch") === null ? "—" : boolFor("stormWatch") ? "ACTIVE" : "CLEAR",
+    boolFor("stormWatch") === null ? "" : boolFor("stormWatch") ? "bad" : "good");
+  setText("heroRainRate", formatNumber(rainRate, 2));
+  setText("heroRainTotal", formatNumber(rainTotal1h, 3));
+  setText("heroRainEvent", formatNumber(rainEvent, 3));
+  setStatus("heroRainState", boolFor("rainActive") === null ? "—" : boolFor("rainActive") ? "ACTIVE" : "DRY",
+    boolFor("rainActive") === null ? "" : boolFor("rainActive") ? "warn" : "good");
 
   setText("temperatureValue", formatNumber(temperature, 1));
   setText("temperatureUnit", unitFor("temperature", "°C"));
@@ -581,10 +634,10 @@ function render() {
   if (pressureBar) {
     pressureBar.style.width = Number.isFinite(pressureTendency) ? `${Math.max(0, Math.min(100, (pressureTendency + 6) / 12 * 100))}%` : "0%";
     pressureBar.style.background = !Number.isFinite(pressureTendency) ? "" : pressureTendency <= -PRESSURE_TENDENCY_STEP_HPA
-      ? "linear-gradient(90deg, var(--orange), var(--amber))"
+      ? "var(--orange)"
       : pressureTendency >= PRESSURE_TENDENCY_STEP_HPA
-        ? "linear-gradient(90deg, var(--blue), var(--cyan))"
-        : "linear-gradient(90deg, var(--faint), var(--muted))";
+        ? "var(--cyan)"
+        : "var(--muted)";
   }
 
   const signalPercent = Number.isFinite(rssi) ? Math.max(0, Math.min(100, (rssi + 100) / 60 * 100)) : 0;
@@ -595,7 +648,8 @@ function render() {
   renderUv(uv);
   renderRain(rain, numberFor("rainRate5m"), numberFor("rainEventTotal"));
   renderRecords();
-  drawWindRose(byId("windRoseChart"), deviceWindDirection, windDirection);
+  setInstrumentTargets(windDirection, windSpeed, windGust, uv, rssi, windForce);
+  applyInstrumentStates();
   renderDiagnostics();
   renderAlerts({ temperature, windGust, uv, online, batteryLow, linkStale, linkOffline, pressureStale,
     plausibilityWarning: boolFor("plausibilityWarning"), plausibilityIssues: textFor("plausibilityIssues"),
@@ -616,31 +670,31 @@ function render() {
     ? `${history.length} samples in this browser · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`
     : `Charts begin with real samples · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`);
   drawChart(byId("climateChart"), [
-    { key: "temperature", color: "#55d6e8" },
-    { key: "feelsLike", color: "#72e0b1" },
-    { key: "dewPoint", color: "#c5a3ff" }
+    { key: "temperature", color: "#67D5E8" },
+    { key: "feelsLike", color: "#42D39A" },
+    { key: "dewPoint", color: "#A5E8F2" }
   ], { unit: "°C", empty: "Waiting for temperature samples" });
   drawChart(byId("windChart"), [
-    { key: "windSpeed", color: "#75a7ff" },
-    { key: "windGust", color: "#ffc66d" }
+    { key: "windSpeed", color: "#67D5E8" },
+    { key: "windGust", color: "#F2B84B" }
   ], { unit: "m/s", empty: "Waiting for wind samples" });
   drawChart(byId("humidityChart"), [
-    { key: "humidity", color: "#72e0b1" }
+    { key: "humidity", color: "#42D39A" }
   ], { unit: "%", empty: "Waiting for humidity samples" });
   drawChart(byId("moistureChart"), [
-    { key: "absoluteHumidity", color: "#55d6e8" },
-    { key: "dewPointSpread", color: "#c5a3ff", axis: "right" }
+    { key: "absoluteHumidity", color: "#67D5E8" },
+    { key: "dewPointSpread", color: "#A5E8F2", axis: "right" }
   ], { unit: "g/m³", rightUnit: "°C", empty: "Waiting for moisture samples" });
   drawChart(byId("pressureChart"), [
-    { key: "pressure", color: "#75a7ff" },
-    { key: "pressure_relative", color: "#c5a3ff" }
+    { key: "pressure", color: "#67D5E8" },
+    { key: "pressure_relative", color: "#A5E8F2" }
   ], { unit: "hPa", empty: "Waiting for XIAO pressure aggregates" }, deviceHistory);
   drawChart(byId("rainHistoryChart"), [
-    { key: "rain", color: "#55d6e8" }
+    { key: "rain", color: "#67D5E8" }
   ], { unit: "mm / 5 min", empty: "Waiting for XIAO rain aggregates" }, deviceHistory);
   drawChart(byId("rfChart"), [
-    { key: "rssi", color: "#72e0b1" },
-    { key: "frameLoss", color: "#ff9b71", axis: "right" }
+    { key: "rssi", color: "#42D39A" },
+    { key: "frameLoss", color: "#F08A4B", axis: "right" }
   ], { unit: "dBm", rightUnit: "%", empty: "Waiting for RF samples" });
 }
 
@@ -649,11 +703,11 @@ function renderCompass(direction, averageDirection, gustFactor) {
   const normalized = valid ? ((direction % 360) + 360) % 360 : 0;
   setText("compassDirection", valid ? windCardinal(normalized) : "—");
   setText("compassDegrees", valid ? `${formatNumber(normalized, 0)}° · reported direction` : "Waiting for direction");
+  setText("heroWindDirection", valid ? windCardinal(normalized) : "—");
+  setText("heroWindDegrees", valid ? `${formatNumber(normalized, 0)}°` : "—");
   setText("compassAverage", Number.isFinite(averageDirection)
     ? `10 min circular mean ${formatNumber(averageDirection, 0)}° · gust factor ${formatNumber(gustFactor, 2)}`
     : "10 min circular mean and gust factor need more samples");
-  const arrow = byId("compassArrow");
-  if (arrow) arrow.style.transform = `rotate(${normalized}deg)`;
 }
 
 function renderUv(uv) {
@@ -662,6 +716,199 @@ function renderUv(uv) {
   const marker = byId("uvMarker");
   if (marker) marker.style.left = `${valid ? Math.max(0, Math.min(100, uv / 12 * 100)) : 0}%`;
   setText("uvCategory", valid ? `${uvCategory(uv)} exposure` : "Waiting for UV data");
+}
+
+function prefersReducedMotion() {
+  return reducedMotionQuery ? reducedMotionQuery.matches : false;
+}
+
+function requestInstrumentFrame(callback) {
+  if (typeof window.requestAnimationFrame === "function") return window.requestAnimationFrame(callback);
+  return setTimeout(() => callback(Date.now()), 16);
+}
+
+function setInstrumentTargets(direction, speed, gust, uv, rssi, windForce) {
+  const motion = instrumentMotion;
+  const windValid = Number.isFinite(direction) || Number.isFinite(speed) || Number.isFinite(gust);
+  const normalized = Number.isFinite(direction) ? ((direction % 360) + 360) % 360 : 0;
+  if (!motion.initialized) {
+    motion.direction = normalized;
+    motion.targetDirection = normalized;
+    motion.speed = Number.isFinite(speed) ? speed : 0;
+    motion.gust = Number.isFinite(gust) ? gust : 0;
+    motion.uv = Number.isFinite(uv) ? uv : 0;
+    motion.rssi = Number.isFinite(rssi) ? rssi : -100;
+    motion.initialized = true;
+  } else if (Number.isFinite(direction)) {
+    const currentTarget = ((motion.targetDirection % 360) + 360) % 360;
+    motion.targetDirection += ((normalized - currentTarget + 540) % 360) - 180;
+  }
+  motion.targetSpeed = Number.isFinite(speed) ? speed : 0;
+  motion.targetGust = Number.isFinite(gust) ? gust : 0;
+  motion.targetUv = Number.isFinite(uv) ? uv : 0;
+  motion.targetRssi = Number.isFinite(rssi) ? rssi : -100;
+  motion.windValid = windValid;
+  motion.uvValid = Number.isFinite(uv);
+  motion.rssiValid = Number.isFinite(rssi);
+  motion.settled = false;
+  setText("heroWindForce", formatNumber(windForce, 0));
+  scheduleInstrumentAnimation();
+}
+
+function settleInstrumentMotion() {
+  const motion = instrumentMotion;
+  motion.direction = motion.targetDirection;
+  motion.speed = motion.targetSpeed;
+  motion.gust = motion.targetGust;
+  motion.uv = motion.targetUv;
+  motion.rssi = motion.targetRssi;
+  motion.settled = true;
+  drawInstrumentMotion();
+}
+
+function scheduleInstrumentAnimation() {
+  if (!byId("heroWindCompass") || document.visibilityState === "hidden") return;
+  if (prefersReducedMotion()) {
+    if (instrumentAnimation !== null) {
+      if (typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(instrumentAnimation);
+      else clearTimeout(instrumentAnimation);
+      instrumentAnimation = null;
+    }
+    settleInstrumentMotion();
+    return;
+  }
+  if (instrumentAnimation === null) instrumentAnimation = requestInstrumentFrame(animateInstruments);
+}
+
+function animateInstruments(timestamp) {
+  instrumentAnimation = null;
+  if (document.visibilityState === "hidden") return;
+  const motion = instrumentMotion;
+  const elapsed = lastInstrumentAnimationTime === null ? 16 : Math.min(64, Math.max(1, timestamp - lastInstrumentAnimationTime));
+  lastInstrumentAnimationTime = timestamp;
+  const damping = prefersReducedMotion() ? 1 : 1 - Math.exp(-elapsed / 130);
+  motion.direction += (motion.targetDirection - motion.direction) * damping;
+  motion.speed += (motion.targetSpeed - motion.speed) * damping;
+  motion.gust += (motion.targetGust - motion.gust) * damping;
+  motion.uv += (motion.targetUv - motion.uv) * damping;
+  motion.rssi += (motion.targetRssi - motion.rssi) * damping;
+  const settled = Math.abs(motion.targetDirection - motion.direction) < 0.02
+    && Math.abs(motion.targetSpeed - motion.speed) < 0.005
+    && Math.abs(motion.targetGust - motion.gust) < 0.005
+    && Math.abs(motion.targetUv - motion.uv) < 0.005
+    && Math.abs(motion.targetRssi - motion.rssi) < 0.01;
+  const pulseActive = Number.isFinite(lastFrameAt) && Date.now() - lastFrameAt < 700 && !prefersReducedMotion();
+  if (settled) {
+    const redraw = !motion.settled;
+    motion.direction = motion.targetDirection;
+    motion.speed = motion.targetSpeed;
+    motion.gust = motion.targetGust;
+    motion.uv = motion.targetUv;
+    motion.rssi = motion.targetRssi;
+    motion.settled = true;
+    if (redraw) drawInstrumentMotion();
+  } else {
+    motion.settled = false;
+    drawInstrumentMotion();
+  }
+  updateHeartbeatPulse();
+  if (!settled || pulseActive) instrumentAnimation = requestInstrumentFrame(animateInstruments);
+  else {
+    lastInstrumentAnimationTime = null;
+    updateHeartbeatPulse();
+  }
+}
+
+function drawInstrumentMotion() {
+  const motion = instrumentMotion;
+  const normalized = ((motion.direction % 360) + 360) % 360;
+  const arrow = byId("compassArrow");
+  if (arrow) arrow.style.transform = `rotate(${motion.direction}deg)`;
+  setText("heroWindSpeed", formatNumber(motion.speed, 1));
+  setText("heroWindGust", formatNumber(motion.gust, 1));
+  drawHeroCompass(byId("heroWindCompass"), normalized, motion.speed, motion.gust, motion.windValid);
+  drawLinearGauge(byId("uvGaugeChart"), motion.uv, UV_GAUGE, motion.uvValid);
+  drawLinearGauge(byId("rssiGaugeChart"), motion.rssi, RSSI_GAUGE, motion.rssiValid);
+  drawWindRose(byId("windRoseChart"), deviceWindDirection, normalized);
+}
+
+function updateHeartbeat() {
+  const dot = byId("heartbeatDot");
+  if (!dot) return;
+  const offline = boolFor("linkOffline") === true || boolFor("online") === false;
+  const linkStale = boolFor("linkStale") === true;
+  if (!Number.isFinite(lastFrameAt)) {
+    setText("heartbeatAge", "—");
+    setText("heartbeatState", offline ? "OFFLINE" : linkStale ? "STALE" : "WAITING");
+    dot.className = `heartbeat-dot ${offline ? "offline" : linkStale ? "stale" : ""}`;
+    return;
+  }
+  const age = Math.max(0, Date.now() - lastFrameAt);
+  const stale = linkStale || age > 45000;
+  setText("heartbeatAge", age < 60000
+    ? `${(age / 1000).toFixed(1)} s`
+    : `${Math.floor(age / 60000)}m ${Math.floor((age % 60000) / 1000)}s`);
+  setText("heartbeatState", offline ? "OFFLINE" : stale ? "STALE" : "RECEIVING");
+  dot.className = `heartbeat-dot ${offline ? "offline" : stale ? "stale" : "live"}`;
+  updateHeartbeatPulse();
+}
+
+function startHeartbeatClock() {
+  if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(() => {
+    if (document.visibilityState !== "hidden") updateHeartbeat();
+  }, prefersReducedMotion() ? 1000 : 250);
+  updateHeartbeat();
+}
+
+function updateHeartbeatPulse() {
+  const dot = byId("heartbeatDot");
+  if (!dot) return;
+  if (!Number.isFinite(lastFrameAt) || prefersReducedMotion()) {
+    dot.style.opacity = "";
+    dot.style.transform = "";
+    return;
+  }
+  const age = Math.max(0, Date.now() - lastFrameAt);
+  if (age >= 700) {
+    dot.style.opacity = "";
+    dot.style.transform = "";
+    return;
+  }
+  const strength = 1 - age / 700;
+  dot.style.opacity = String(0.45 + strength * 0.55);
+  dot.style.transform = `scale(${1 + strength * 0.65})`;
+}
+
+function applyInstrumentStates() {
+  const root = document.querySelector(".app-shell");
+  if (!root) return;
+  root.classList.toggle("link-stale", boolFor("linkStale") === true);
+  root.classList.toggle("link-offline", boolFor("linkOffline") === true);
+  root.classList.toggle("station-offline", boolFor("online") === false);
+  root.classList.toggle("plausibility-warning", boolFor("plausibilityWarning") === true);
+  root.classList.toggle("pressure-stale", boolFor("pressureStale") === true);
+  root.classList.toggle("pressure-alert", boolFor("pressureFallingFast") === true);
+  root.classList.toggle("storm-watch", boolFor("stormWatch") === true);
+  updateHeartbeat();
+}
+
+function buildCompassTicks() {
+  const group = byId("compassFineTicks");
+  if (!group) return;
+  const namespace = "http://www.w3.org/2000/svg";
+  for (let degrees = 0; degrees < 360; degrees += 5) {
+    const major = degrees % 30 === 0;
+    const angle = (degrees - 90) * Math.PI / 180;
+    const inner = major ? 72 : 77;
+    const line = document.createElementNS(namespace, "line");
+    line.setAttribute("x1", String(100 + Math.cos(angle) * inner));
+    line.setAttribute("y1", String(100 + Math.sin(angle) * inner));
+    line.setAttribute("x2", String(100 + Math.cos(angle) * 82));
+    line.setAttribute("y2", String(100 + Math.sin(angle) * 82));
+    line.setAttribute("class", major ? "major" : "minor");
+    group.appendChild(line);
+  }
 }
 
 function renderRain(rain, rate, eventTotal) {
@@ -769,11 +1016,155 @@ function renderAlerts(values) {
   }
 }
 
+function fillRectangle(context, x, y, width, height) {
+  context.beginPath();
+  context.moveTo(x, y);
+  context.lineTo(x + width, y);
+  context.lineTo(x + width, y + height);
+  context.lineTo(x, y + height);
+  context.lineTo(x, y);
+  context.fill();
+}
+
+function strokeLine(context, x1, y1, x2, y2) {
+  context.beginPath();
+  context.moveTo(x1, y1);
+  context.lineTo(x2, y2);
+  context.stroke();
+}
+
+function drawHeroCompass(canvas, direction, speed, gust, valid) {
+  if (!canvas) return;
+  const prepared = prepareCanvas(canvas);
+  if (!prepared) return;
+  const { context, width, height } = prepared;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const radius = Math.max(24, Math.min(width * 0.34, height * 0.34));
+  context.lineWidth = 1;
+  context.strokeStyle = "#2A333D";
+  for (let index = 0; index < COMPASS_RINGS.length; index++) {
+    context.beginPath();
+    context.arc(centerX, centerY, radius * COMPASS_RINGS[index], 0, Math.PI * 2);
+    context.stroke();
+  }
+  for (let degrees = 0; degrees < 360; degrees += 5) {
+    const major = degrees % 30 === 0;
+    const angle = (degrees - 90) * Math.PI / 180;
+    const inner = radius - (major ? 10 : 5);
+    context.strokeStyle = major ? "#9AA8B5" : "#3B4752";
+    context.lineWidth = major ? 1.4 : 1;
+    strokeLine(context,
+      centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner,
+      centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius);
+  }
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = "10px SFMono-Regular, Consolas, monospace";
+  context.fillStyle = "#9AA8B5";
+  for (let index = 0; index < CARDINAL_LABELS.length; index++) {
+    const angle = (CARDINAL_LABELS[index][1] - 90) * Math.PI / 180;
+    context.fillText(CARDINAL_LABELS[index][0], centerX + Math.cos(angle) * (radius + 14), centerY + Math.sin(angle) * (radius + 14));
+  }
+  if (valid) {
+    const speedRatio = Math.max(0, Math.min(1, speed / 20));
+    const gustRatio = Math.max(0, Math.min(1, gust / 20));
+    context.lineWidth = 3;
+    context.strokeStyle = "#67D5E8";
+    context.beginPath();
+    context.arc(centerX, centerY, radius * 0.72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.5 * speedRatio);
+    context.stroke();
+    context.strokeStyle = "#F2B84B";
+    context.beginPath();
+    context.arc(centerX, centerY, radius * 0.86, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.5 * gustRatio);
+    context.stroke();
+    const angle = (direction - 90) * Math.PI / 180;
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    context.strokeStyle = "#A5E8F2";
+    context.lineWidth = 2;
+    strokeLine(context, centerX - cosine * 12, centerY - sine * 12, centerX + cosine * radius * 0.62, centerY + sine * radius * 0.62);
+    const tipX = centerX + cosine * radius * 0.62;
+    const tipY = centerY + sine * radius * 0.62;
+    const leftAngle = angle + Math.PI * 0.82;
+    const rightAngle = angle - Math.PI * 0.82;
+    context.fillStyle = "#A5E8F2";
+    context.beginPath();
+    context.moveTo(tipX, tipY);
+    context.lineTo(tipX + Math.cos(leftAngle) * 10, tipY + Math.sin(leftAngle) * 10);
+    context.lineTo(tipX + Math.cos(rightAngle) * 10, tipY + Math.sin(rightAngle) * 10);
+    context.lineTo(tipX, tipY);
+    context.fill();
+    context.beginPath();
+    context.arc(centerX, centerY, 4, 0, Math.PI * 2);
+    context.fill();
+  } else {
+    context.fillStyle = "#7F8D99";
+    context.fillText("WAITING FOR WIND", centerX, height - 8);
+  }
+}
+
+function drawLinearGauge(canvas, value, config, valid) {
+  if (!canvas) return;
+  const prepared = prepareCanvas(canvas);
+  if (!prepared) return;
+  const { context, width, height } = prepared;
+  const left = 12;
+  const right = width - 12;
+  const baseline = height - 22;
+  const divisions = config === UV_GAUGE ? 12 : 6;
+  context.font = "10px SFMono-Regular, Consolas, monospace";
+  context.textBaseline = "middle";
+  context.textAlign = "left";
+  context.fillStyle = "#9AA8B5";
+  context.fillText(config.label, left, 9);
+  context.textAlign = "right";
+  context.fillStyle = valid ? config.color : "#7F8D99";
+  context.fillText(valid ? `${value.toFixed(1)} ${config.unit}` : `— ${config.unit}`, right, 9);
+  context.strokeStyle = "#3B4752";
+  context.lineWidth = 1;
+  strokeLine(context, left, baseline, right, baseline);
+  for (let index = 0; index <= divisions; index++) {
+    const ratio = index / divisions;
+    const x = left + ratio * (right - left);
+    const major = index % (config === UV_GAUGE ? 3 : 1) === 0;
+    context.strokeStyle = config === UV_GAUGE
+      ? ratio >= 0.75 ? "#FF5D6C" : ratio >= 0.5 ? "#F08A4B" : "#F2B84B"
+      : ratio >= 0.58 ? "#42D39A" : ratio >= 0.35 ? "#F2B84B" : "#FF5D6C";
+    context.globalAlpha = major ? 0.9 : 0.35;
+    strokeLine(context, x, baseline - (major ? 9 : 5), x, baseline);
+    if (major) {
+      context.globalAlpha = 1;
+      context.fillStyle = "#7F8D99";
+      context.textAlign = "center";
+      context.textBaseline = "top";
+      const label = config.minimum + ratio * (config.maximum - config.minimum);
+      context.fillText(String(Math.round(label)), x, baseline + 5);
+      context.textBaseline = "middle";
+    }
+  }
+  context.globalAlpha = 1;
+  if (valid) {
+    const ratio = Math.max(0, Math.min(1, (value - config.minimum) / (config.maximum - config.minimum)));
+    const x = left + ratio * (right - left);
+    context.strokeStyle = config.color;
+    context.lineWidth = 2;
+    strokeLine(context, x, 20, x, baseline - 10);
+    context.fillStyle = config.color;
+    context.beginPath();
+    context.moveTo(x, baseline - 8);
+    context.lineTo(x - 4, baseline - 14);
+    context.lineTo(x + 4, baseline - 14);
+    context.lineTo(x, baseline - 8);
+    context.fill();
+  }
+}
+
 function drawWindRose(canvas, histogram, currentDirection) {
   if (!canvas) return;
   const bins = histogram && Array.isArray(histogram.bins) && histogram.bins.length === 16
     ? histogram.bins
-    : Array(16).fill(0);
+    : EMPTY_WIND_BINS;
   const samples = Number(histogram && histogram.samples) || 0;
   if (samples === 0) {
     drawEmpty(canvas, "Waiting for five-minute wind-direction samples");
@@ -784,48 +1175,69 @@ function drawWindRose(canvas, histogram, currentDirection) {
   const { context, width, height } = prepared;
   const centerX = width / 2;
   const centerY = height / 2 - 7;
-  const radius = Math.min(76, width * 0.25);
+  const radius = Math.max(30, Math.min(76, width * 0.25, height * 0.32));
   const maximum = Math.max(...bins, 1);
   const currentBin = Number.isFinite(currentDirection)
     ? Math.floor((((currentDirection % 360) + 360) % 360 + 11.25) / 22.5) % 16
     : -1;
-  context.strokeStyle = "rgba(142, 169, 189, 0.18)";
+  context.strokeStyle = "#2A333D";
   context.lineWidth = 1;
-  for (const ring of [0.45, 0.75, 1]) {
+  for (let index = 0; index < COMPASS_RINGS.length; index++) {
     context.beginPath();
-    context.arc(centerX, centerY, radius * ring, 0, Math.PI * 2);
+    context.arc(centerX, centerY, radius * COMPASS_RINGS[index], 0, Math.PI * 2);
     context.stroke();
+  }
+  for (let degrees = 0; degrees < 360; degrees += 5) {
+    const major = degrees % 30 === 0;
+    const angle = (degrees - 90) * Math.PI / 180;
+    const inner = radius + 3;
+    const outer = radius + (major ? 9 : 6);
+    context.strokeStyle = major ? "#7F8D99" : "#3B4752";
+    strokeLine(context,
+      centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner,
+      centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer);
   }
   for (let index = 0; index < 16; index++) {
     const angle = (index * 22.5 - 90) * Math.PI / 180;
-    const inner = radius * 0.25;
+    const inner = radius * 0.2;
     const outer = inner + (radius - inner) * (Number(bins[index]) || 0) / maximum;
     context.beginPath();
-    context.strokeStyle = index === currentBin ? "#55d6e8" : "#75a7ff";
-    context.lineWidth = index === currentBin ? 9 : 7;
-    context.lineCap = "round";
+    context.strokeStyle = index === currentBin ? "#67D5E8" : "#A5E8F2";
+    context.globalAlpha = index === currentBin ? 1 : 0.42;
+    context.lineWidth = index === currentBin ? 8 : 6;
+    context.lineCap = "butt";
     context.moveTo(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner);
     context.lineTo(centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer);
     context.stroke();
   }
-  context.fillStyle = "#8ea9bd";
-  context.font = "11px system-ui";
+  context.globalAlpha = 1;
+  if (Number.isFinite(currentDirection)) {
+    const angle = (currentDirection - 90) * Math.PI / 180;
+    context.strokeStyle = "#67D5E8";
+    context.lineWidth = 1.5;
+    strokeLine(context, centerX, centerY, centerX + Math.cos(angle) * radius * 0.92, centerY + Math.sin(angle) * radius * 0.92);
+  }
+  context.fillStyle = "#9AA8B5";
+  context.font = "10px SFMono-Regular, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  const labels = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
-  for (const [label, degrees] of labels) {
-    const angle = (degrees - 90) * Math.PI / 180;
-    context.fillText(label, centerX + Math.cos(angle) * (radius + 15), centerY + Math.sin(angle) * (radius + 15));
+  for (let index = 0; index < CARDINAL_LABELS.length; index++) {
+    const angle = (CARDINAL_LABELS[index][1] - 90) * Math.PI / 180;
+    context.fillText(CARDINAL_LABELS[index][0], centerX + Math.cos(angle) * (radius + 18), centerY + Math.sin(angle) * (radius + 18));
   }
-  context.fillStyle = "#5f7b91";
-  context.font = "10px system-ui";
-  context.fillText(`${samples} samples · ${Number(histogram.coverage_s) || 0}s coverage`, centerX, height - 8);
+  context.textAlign = "left";
+  context.fillStyle = "#7F8D99";
+  context.fillText(`MAX ${maximum}`, 4, 10);
+  context.textAlign = "center";
+  context.fillText(`${samples} SAMPLES · ${Number(histogram.coverage_s) || 0}s COVERAGE`, centerX, height - 8);
 }
+
+const canvasSurface = { context: null, width: 0, height: 0 };
 
 function prepareCanvas(canvas) {
   if (!canvas) return null;
-  const width = Math.max(280, canvas.getBoundingClientRect().width || 600);
-  const height = 230;
+  const width = Math.max(1, Math.round(canvas.clientWidth || 600));
+  const height = Number(canvas.dataset.height) || 230;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   const pixelWidth = Math.round(width * ratio);
   const pixelHeight = Math.round(height * ratio);
@@ -833,18 +1245,24 @@ function prepareCanvas(canvas) {
     canvas.width = pixelWidth;
     canvas.height = pixelHeight;
   }
+  if (canvas.style.height !== `${height}px`) canvas.style.height = `${height}px`;
   const context = canvas.getContext("2d");
+  if (!context) return null;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
-  return { context, width, height };
+  context.globalAlpha = 1;
+  canvasSurface.context = context;
+  canvasSurface.width = width;
+  canvasSurface.height = height;
+  return canvasSurface;
 }
 
 function drawEmpty(canvas, message) {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { context, width, height } = prepared;
-  context.fillStyle = "#5f7b91";
-  context.font = "13px system-ui";
+  context.fillStyle = "#7F8D99";
+  context.font = "11px SFMono-Regular, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(message, width / 2, height / 2);
@@ -863,7 +1281,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   const { context, width, height } = prepared;
   const left = 48;
   const right = width - (options.rightUnit ? 52 : 16);
-  const top = 18;
+  const top = 24;
   const bottom = height - 32;
   let minTime = Math.min(...points.map(point => point.time));
   let maxTime = Math.max(...points.map(point => point.time));
@@ -902,6 +1320,8 @@ function drawChart(canvas, series, options, sourcePoints = history) {
     rightMinValue = minValue;
     rightMaxValue = maxValue;
   }
+  const sampleMinValue = minValue;
+  const sampleMaxValue = maxValue;
   const padRange = (minimum, maximum) => {
     const padding = (maximum - minimum) * 0.18 || 1;
     return [minimum - padding, maximum + padding];
@@ -915,29 +1335,58 @@ function drawChart(canvas, series, options, sourcePoints = history) {
     return bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
   };
 
-  context.font = "10px system-ui";
+  if (hasLeftValues && sampleMaxValue > sampleMinValue) {
+    const bandTop = y(sampleMaxValue);
+    const bandBottom = y(sampleMinValue);
+    context.fillStyle = series[0].color;
+    context.globalAlpha = 0.07;
+    fillRectangle(context, left, bandTop, right - left, bandBottom - bandTop);
+    context.globalAlpha = 0.38;
+    context.strokeStyle = series[0].color;
+    context.lineWidth = 1;
+    strokeLine(context, left, bandTop, right, bandTop);
+    strokeLine(context, left, bandBottom, right, bandBottom);
+    context.globalAlpha = 1;
+    context.fillStyle = "#9AA8B5";
+    context.font = "10px SFMono-Regular, Consolas, monospace";
+    context.textAlign = "left";
+    context.textBaseline = "top";
+    const decimals = Math.abs(sampleMaxValue - sampleMinValue) < 10 ? 1 : 0;
+    context.fillText(`MAX ${sampleMaxValue.toFixed(decimals)} · MIN ${sampleMinValue.toFixed(decimals)}`, left + 4, top + 3);
+  }
+
+  context.font = "10px SFMono-Regular, Consolas, monospace";
   context.textBaseline = "middle";
-  for (let index = 0; index <= 4; index += 1) {
-    const ratio = index / 4;
+  for (let index = 0; index <= 8; index += 1) {
+    const ratio = index / 8;
     const lineY = top + ratio * (bottom - top);
     const value = maxValue - ratio * (maxValue - minValue);
     context.beginPath();
-    context.strokeStyle = "rgba(142, 169, 189, 0.13)";
+    context.strokeStyle = index % 2 === 0 ? "#2A333D" : "#171F27";
     context.lineWidth = 1;
     context.moveTo(left, lineY);
     context.lineTo(right, lineY);
     context.stroke();
-    context.fillStyle = "#5f7b91";
-    context.textAlign = "right";
-    context.fillText(value.toFixed(Math.abs(maxValue - minValue) < 10 ? 1 : 0), left - 8, lineY);
-    if (options.rightUnit && hasRightValues) {
-      const rightValue = rightMaxValue - ratio * (rightMaxValue - rightMinValue);
-      context.textAlign = "left";
-      context.fillText(rightValue.toFixed(Math.abs(rightMaxValue - rightMinValue) < 10 ? 1 : 0), right + 8, lineY);
+    if (index % 2 === 0) {
+      context.fillStyle = "#7F8D99";
+      context.textAlign = "right";
+      context.fillText(value.toFixed(Math.abs(maxValue - minValue) < 10 ? 1 : 0), left - 8, lineY);
+      if (options.rightUnit && hasRightValues) {
+        const rightValue = rightMaxValue - ratio * (rightMaxValue - rightMinValue);
+        context.textAlign = "left";
+        context.fillText(rightValue.toFixed(Math.abs(rightMaxValue - rightMinValue) < 10 ? 1 : 0), right + 8, lineY);
+      }
     }
   }
-  context.fillStyle = "#8ea9bd";
+  for (let index = 0; index <= 8; index++) {
+    const ratio = index / 8;
+    const lineX = left + ratio * (right - left);
+    context.strokeStyle = index % 4 === 0 ? "#2A333D" : "#171F27";
+    strokeLine(context, lineX, top, lineX, bottom);
+  }
+  context.fillStyle = "#9AA8B5";
   context.textAlign = "left";
+  context.textBaseline = "middle";
   context.fillText(options.unit, 4, 10);
   if (options.rightUnit) {
     context.textAlign = "right";
@@ -948,7 +1397,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   for (let index = 0; index <= 2; index += 1) {
     const ratio = index / 2;
     const time = minTime + ratio * (maxTime - minTime);
-    context.fillStyle = "#5f7b91";
+    context.fillStyle = "#7F8D99";
     context.fillText(formatAxisTime(time), left + ratio * (right - left), bottom + 12);
   }
 
@@ -971,15 +1420,21 @@ function drawChart(canvas, series, options, sourcePoints = history) {
       }
     }
     context.strokeStyle = item.color;
-    context.lineWidth = 2.2;
+    context.lineWidth = 1.7;
     context.lineJoin = "round";
     context.lineCap = "round";
     context.stroke();
-    const last = [...points].reverse().find(point => Number.isFinite(point[item.key]));
+    let last = null;
+    for (let index = points.length - 1; index >= 0; index--) {
+      if (Number.isFinite(points[index][item.key])) {
+        last = points[index];
+        break;
+      }
+    }
     if (last) {
       context.beginPath();
       context.fillStyle = item.color;
-      context.arc(x(last.time), y(last[item.key], item.axis), 3.5, 0, Math.PI * 2);
+      context.arc(x(last.time), y(last[item.key], item.axis), 3, 0, Math.PI * 2);
       context.fill();
     }
   }
@@ -1363,17 +1818,66 @@ function bootstrap() {
   root.className = "app-shell";
   root.innerHTML = `
     <header class="topbar">
-      <div>
-        <div class="eyebrow">Local weather station · 868.3 MHz</div>
-        <h1>Bresser <span>7-in-1</span></h1>
-        <p class="subtitle">Live conditions, on-device analytics, RF health and local trends from your XIAO receiver. No cloud or external dashboard service.</p>
+      <div class="identity-block">
+        <div class="eyebrow">RX-01 · LOCAL TELEMETRY · 868.3 MHZ FSK</div>
+        <h1>BRESSER <span>/ 7-in-1</span></h1>
+        <p class="subtitle">XIAO ESP32-S3 · SX1262 receiver · ESPHome native telemetry · zero external services</p>
       </div>
-      <div class="connection" aria-live="polite">
-        <span id="connectionDot" class="connection-dot"></span>
-        <span id="connectionText" class="connection-text">Connecting…</span>
-        <small id="connectionLast">Waiting for the first frame</small>
+      <div class="header-telemetry">
+        <div class="connection" aria-live="polite">
+          <span id="connectionDot" class="connection-dot"></span>
+          <span id="connectionText" class="connection-text">Connecting…</span>
+          <small id="connectionLast">Waiting for the first frame</small>
+        </div>
+        <div class="heartbeat" aria-label="868.3 MHz receiver frame heartbeat">
+          <span id="heartbeatDot" class="heartbeat-dot"></span>
+          <span class="heartbeat-label">RX FRAME</span>
+          <strong id="heartbeatAge">—</strong>
+          <span id="heartbeatState">WAITING</span>
+          <span id="heartbeatFrame">FRAME —</span>
+        </div>
       </div>
     </header>
+
+    <section class="hero-flight-deck" aria-label="Primary weather telemetry">
+      <article class="hero-instrument hero-temperature" data-weather-instrument>
+        <div class="instrument-heading"><span>01 / OUTDOOR</span><span>TEMP</span></div>
+        <div class="hero-temperature-row"><strong id="heroTemperature">—</strong><span>°C</span></div>
+        <dl class="hero-readouts">
+          <div><dt>Feels like</dt><dd><span id="heroFeelsLike">—</span> °C</dd></div>
+          <div><dt>Dew point</dt><dd><span id="heroDewPoint">—</span> °C</dd></div>
+          <div><dt>Humidity</dt><dd><span id="heroHumidity">—</span> %</dd></div>
+        </dl>
+      </article>
+      <article class="hero-instrument hero-wind" data-weather-instrument>
+        <div class="instrument-heading"><span>02 / WIND VECTOR</span><span>LIVE</span></div>
+        <div class="hero-wind-layout">
+          <canvas id="heroWindCompass" data-height="196" role="img" aria-label="Live wind direction compass with speed and gust arcs"></canvas>
+          <div class="hero-wind-data">
+            <div><strong id="heroWindSpeed">—</strong><span>m/s AVG</span></div>
+            <div><strong id="heroWindGust">—</strong><span>m/s GUST</span></div>
+            <p><span id="heroWindDirection">—</span> · <span id="heroWindDegrees">—</span></p>
+            <p>BEAUFORT <span id="heroWindForce">—</span></p>
+          </div>
+        </div>
+      </article>
+      <article class="hero-instrument hero-pressure" data-pressure-instrument>
+        <div class="instrument-heading"><span>03 / PRESSURE</span><span>3H</span></div>
+        <div class="hero-primary-readout"><strong id="heroPressure">—</strong><span>hPa REL</span></div>
+        <p id="heroPressureTendency" class="hero-tendency">—</p>
+        <p class="hero-secondary-readout">ABS <span id="heroPressureAbsolute">—</span> hPa</p>
+        <div class="hero-state-line"><span>STORM WATCH</span><strong id="heroStormWatch">—</strong></div>
+      </article>
+      <article class="hero-instrument hero-rain" data-weather-instrument>
+        <div class="instrument-heading"><span>04 / PRECIP</span><span>5 MIN</span></div>
+        <div class="hero-primary-readout"><strong id="heroRainRate">—</strong><span>mm/h RATE</span></div>
+        <dl class="hero-readouts">
+          <div><dt>Past 1 h</dt><dd><span id="heroRainTotal">—</span> mm</dd></div>
+          <div><dt>Event</dt><dd><span id="heroRainEvent">—</span> mm</dd></div>
+        </dl>
+        <div class="hero-state-line"><span>RAIN STATE</span><strong id="heroRainState">—</strong></div>
+      </article>
+    </section>
 
     <section class="status-strip" aria-label="Station status">
       <div class="status-item"><span class="status-label">Outdoor sensor</span><strong id="onlineState">—</strong></div>
@@ -1385,111 +1889,112 @@ function bootstrap() {
     </section>
 
     <section class="metrics-grid" aria-label="Current weather measurements">
-      <article class="metric metric-primary" style="--accent: var(--cyan)">
-        <div class="metric-head"><span>Temperature</span><span class="metric-icon">🌡️</span></div>
+      <article class="metric metric-primary" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Temperature</span><span class="metric-icon">01</span></div>
         <div class="metric-value"><span id="temperatureValue">—</span><span id="temperatureUnit" class="metric-unit">°C</span></div>
         <div id="temperatureFoot" class="metric-foot">Feels-like calculation uses valid formula domains</div>
       </article>
-      <article class="metric" style="--accent: var(--green)">
-        <div class="metric-head"><span>Feels like</span><span class="metric-icon">◐</span></div>
+      <article class="metric" style="--accent: var(--emerald)" data-weather-instrument>
+        <div class="metric-head"><span>Feels like</span><span class="metric-icon">02</span></div>
         <div class="metric-value"><span id="feelsLikeValue">—</span><span class="metric-unit">°C</span></div>
         <div id="feelsLikeFoot" class="metric-foot">Wind chill · heat index · actual fallback</div>
       </article>
-      <article class="metric" style="--accent: var(--blue)">
-        <div class="metric-head"><span>Humidity</span><span class="metric-icon">💧</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Humidity</span><span class="metric-icon">03</span></div>
         <div class="metric-value"><span id="humidityValue">—</span><span id="humidityUnit" class="metric-unit">%</span></div>
         <div class="metric-foot">Relative humidity</div>
       </article>
-      <article class="metric" style="--accent: var(--purple)">
-        <div class="metric-head"><span>Dew point</span><span class="metric-icon">◌</span></div>
+      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
+        <div class="metric-head"><span>Dew point</span><span class="metric-icon">04</span></div>
         <div class="metric-value"><span id="dewPointValue">—</span><span id="dewPointUnit" class="metric-unit">°C</span></div>
         <div class="metric-foot">Calculated on the receiver</div>
       </article>
-      <article class="metric" style="--accent: var(--cyan)">
-        <div class="metric-head"><span>Absolute humidity</span><span class="metric-icon">💧</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Absolute humidity</span><span class="metric-icon">05</span></div>
         <div class="metric-value"><span id="absoluteHumidityValue">—</span><span id="absoluteHumidityUnit" class="metric-unit">g/m³</span></div>
         <div class="metric-foot">From temperature + relative humidity</div>
       </article>
-      <article class="metric" style="--accent: var(--purple)">
-        <div class="metric-head"><span>Dew-point spread</span><span class="metric-icon">↔</span></div>
+      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
+        <div class="metric-head"><span>Dew-point spread</span><span class="metric-icon">06</span></div>
         <div class="metric-value"><span id="dewPointSpreadValue">—</span><span id="dewPointSpreadUnit" class="metric-unit">°C</span></div>
         <div id="dewPointSpreadFoot" class="metric-foot">Temperature − dew point</div>
       </article>
-      <article class="metric" style="--accent: var(--blue)">
-        <div class="metric-head"><span>Wind average</span><span class="metric-icon">💨</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind average</span><span class="metric-icon">07</span></div>
         <div class="metric-value"><span id="windSpeedValue">—</span><span id="windSpeedUnit" class="metric-unit">m/s</span></div>
         <div id="windSpeedFoot" class="metric-foot">Average wind</div>
       </article>
-      <article class="metric" style="--accent: var(--amber)">
-        <div class="metric-head"><span>Wind gust</span><span class="metric-icon">🌬️</span></div>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Wind gust</span><span class="metric-icon">08</span></div>
         <div class="metric-value"><span id="windGustValue">—</span><span id="windGustUnit" class="metric-unit">m/s</span></div>
         <div class="metric-foot">Latest reported gust</div>
       </article>
-      <article class="metric" style="--accent: var(--blue)">
-        <div class="metric-head"><span>Wind force</span><span class="metric-icon">≋</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind force</span><span class="metric-icon">09</span></div>
         <div class="metric-value"><span id="windForceValue">—</span><span class="metric-unit">Bft</span></div>
         <div class="metric-foot">Beaufort estimate</div>
       </article>
-      <article class="metric" style="--accent: var(--cyan)">
-        <div class="metric-head"><span>Rain counter</span><span class="metric-icon">🌧️</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Rain counter</span><span class="metric-icon">10</span></div>
         <div class="metric-value"><span id="rainValue">—</span><span id="rainUnit" class="metric-unit">mm</span></div>
         <div class="metric-foot">Station total · not a rate</div>
       </article>
-      <article class="metric" style="--accent: var(--amber)">
-        <div class="metric-head"><span>UV index</span><span class="metric-icon">☀️</span></div>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>UV index</span><span class="metric-icon">11</span></div>
         <div class="metric-value"><span id="uvValue">—</span><span class="metric-unit">UVI</span></div>
         <div class="metric-foot">Current exposure index</div>
       </article>
-      <article class="metric" style="--accent: var(--amber)">
-        <div class="metric-head"><span>Illuminance</span><span class="metric-icon">✦</span></div>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Illuminance</span><span class="metric-icon">12</span></div>
         <div class="metric-value"><span id="illuminanceValue">—</span><span id="illuminanceUnit" class="metric-unit">lx</span></div>
         <div id="illuminanceFoot" class="metric-foot">—</div>
       </article>
-      <article class="metric" style="--accent: var(--green)">
-        <div class="metric-head"><span>RF signal</span><span class="metric-icon">📶</span></div>
+      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>RF signal</span><span class="metric-icon">13</span></div>
         <div class="metric-value"><span id="signalValue">—</span><span id="signalUnit" class="metric-unit">dBm</span></div>
         <div class="metric-foot"><span id="signalQuality">—</span> · receiver RSSI</div>
         <div class="signal-meter"><span id="signalBar"></span></div>
       </article>
-      <article class="metric" style="--accent: var(--green)">
-        <div class="metric-head"><span>Frames received</span><span class="metric-icon">◎</span></div>
+      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>Frames received</span><span class="metric-icon">14</span></div>
         <div class="metric-value"><span id="framesValue">—</span><span class="metric-unit">frames</span></div>
         <div class="metric-foot">Raw 868 MHz packets since boot</div>
       </article>
-      <article class="metric" style="--accent: var(--cyan)">
-        <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">🌦️</span></div>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">15</span></div>
         <div class="metric-value"><span id="rainRateValue">—</span><span id="rainRateUnit" class="metric-unit">mm/h</span></div>
         <div id="rainRateFoot" class="metric-foot">Rolling counter deltas</div>
       </article>
-      <article class="metric" style="--accent: var(--blue)">
-        <div class="metric-head"><span>Wind mean 10 min</span><span class="metric-icon">💨</span></div>
+      <article class="metric metric-compact" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind mean 10 min</span><span class="metric-icon">16</span></div>
         <div class="metric-value"><span id="windAverageValue">—</span><span id="windAverageUnit" class="metric-unit">m/s</span></div>
         <div id="windAverageFoot" class="metric-foot">Rolling window</div>
       </article>
-      <article class="metric" style="--accent: var(--amber)">
-        <div class="metric-head"><span>Gust factor</span><span class="metric-icon">≋</span></div>
+      <article class="metric metric-compact" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Gust factor</span><span class="metric-icon">17</span></div>
         <div class="metric-value"><span id="gustFactorValue">—</span><span class="metric-unit">ratio</span></div>
         <div id="gustFactorFoot" class="metric-foot">Maximum gust ÷ mean wind</div>
       </article>
-      <article class="metric" style="--accent: var(--green)">
-        <div class="metric-head"><span>Estimated frame loss</span><span class="metric-icon">📉</span></div>
+      <article class="metric metric-compact" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>Estimated frame loss</span><span class="metric-icon">18</span></div>
         <div class="metric-value"><span id="frameLossValue">—</span><span id="frameLossUnit" class="metric-unit">%</span></div>
         <div id="frameLossFoot" class="metric-foot">Decoded frames only</div>
       </article>
-      <article class="metric" style="--accent: var(--purple)">
-        <div class="metric-head"><span>Pressure</span><span class="metric-icon">◉</span></div>
+      <article class="metric metric-wide" style="--accent: var(--ice)" data-pressure-instrument>
+        <div class="metric-head"><span>Pressure</span><span class="metric-icon">19</span></div>
         <div class="metric-value"><span id="pressureValue">—</span><span id="pressureUnit" class="metric-unit">hPa</span></div>
         <div id="pressureTrendFoot" class="metric-foot">Selected source via openHAB MQTT</div>
       </article>
     </section>
 
     <section class="panel-grid">
-      <article class="panel">
+      <article class="panel" data-weather-instrument>
         <div class="panel-heading"><h2>Wind direction</h2><span>live compass</span></div>
         <div class="compass-layout">
           <svg class="compass" viewBox="0 0 200 200" role="img" aria-label="Wind direction compass">
             <circle class="compass-ring" cx="100" cy="100" r="86"></circle>
             <path class="compass-tick" d="M100 14v12M100 174v12M14 100h12M174 100h12M39 39l8 8M153 153l8 8M39 161l8-8M153 47l8-8"></path>
+            <g id="compassFineTicks" class="compass-fine-ticks"></g>
             <text class="compass-label" x="100" y="34">N</text>
             <text class="compass-label" x="170" y="105">E</text>
             <text class="compass-label" x="100" y="178">S</text>
@@ -1507,19 +2012,20 @@ function bootstrap() {
           </div>
         </div>
       </article>
-      <article class="panel">
+      <article class="panel" data-weather-instrument>
         <div class="panel-heading"><h2>Wind rose</h2><span>16 sectors · past 5 min</span></div>
         <canvas id="windRoseChart" role="img" aria-label="Five-minute wind direction histogram"></canvas>
         <p class="panel-footnote">Bar length shows sample count per direction. The cyan sector is the latest reported direction.</p>
       </article>
-      <article class="panel">
+      <article class="panel" data-weather-instrument>
         <div class="panel-heading"><h2>UV exposure</h2><span>0–12+ index</span></div>
         <div class="uv-value"><strong id="uvPanelValue">—</strong><span>UVI</span></div>
+        <canvas id="uvGaugeChart" class="gauge-canvas" data-height="92" role="img" aria-label="UV index gauge from zero to twelve"></canvas>
         <div class="uv-track"><span id="uvMarker" class="uv-marker"></span></div>
         <div class="uv-scale"><span>0</span><span>3</span><span>6</span><span>8</span><span>11+</span></div>
         <p id="uvCategory" class="uv-category">Waiting for UV data</p>
       </article>
-      <article class="panel">
+      <article class="panel" data-weather-instrument>
         <div class="panel-heading"><h2>Rain monitor</h2><span>rate · event · counter</span></div>
         <div class="rain-value"><strong id="rainPanelValue">—</strong><span id="rainPanelUnit">mm</span></div>
         <p id="rainAnalytics" class="rain-delta">Waiting for rain counter samples</p>
@@ -1529,10 +2035,10 @@ function bootstrap() {
           <div><dt>1 h average rate</dt><dd><span id="rainRate1hValue">—</span> mm/h</dd></div>
         </dl>
         <p id="rainDelta" class="rain-delta">Session delta appears after two rain samples</p>
-        <div class="mini-meter"><span style="width: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan))"></span></div>
+        <div class="mini-meter"><span style="width: 100%; background: var(--cyan)"></span></div>
         <div class="meter-caption"><span>Counter</span><span>openHAB → totals &amp; history</span></div>
       </article>
-      <article class="panel">
+      <article class="panel" data-pressure-instrument>
         <div class="panel-heading"><h2>Pressure &amp; tendency</h2><span>openHAB → MQTT</span></div>
         <div class="pressure-comparison">
           <div><span>Absolute</span><div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div></div>
@@ -1566,39 +2072,39 @@ function bootstrap() {
         </div>
       </div>
       <div class="charts-grid">
-        <article class="chart-card">
+        <article class="chart-card" data-weather-instrument>
           <div class="chart-heading"><h3>Temperature · feels like · dew point</h3><span id="climateNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>Feels like</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Dew point</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Feels like</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew point</span></div>
           <canvas id="climateChart" role="img" aria-label="Temperature, feels-like and dew point trend chart"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-weather-instrument>
           <div class="chart-heading"><h3>Wind average &amp; gust</h3><span id="windNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--blue)"></span>Average</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--amber)"></span>Gust</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Average</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--amber)"></span>Gust</span></div>
           <canvas id="windChart" role="img" aria-label="Wind speed and gust trend chart"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-weather-instrument>
           <div class="chart-heading"><h3>Relative humidity</h3><span id="humidityNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>Humidity</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Humidity</span></div>
           <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-weather-instrument>
           <div class="chart-heading"><h3>Absolute humidity · dew-point spread</h3><span id="moistureNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute humidity</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Dew-point spread</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute humidity</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew-point spread</span></div>
           <canvas id="moistureChart" role="img" aria-label="Absolute humidity and dew-point spread trend chart"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-pressure-instrument>
           <div class="chart-heading"><h3>Absolute &amp; relative pressure · XIAO 5 min</h3><span id="pressureNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--blue)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Relative</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Relative</span></div>
           <canvas id="pressureChart" role="img" aria-label="Absolute and relative pressure history from the XIAO"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-weather-instrument>
           <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
           <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Rain per bucket</span></div>
           <canvas id="rainHistoryChart" role="img" aria-label="Rain history from the XIAO"></canvas>
         </article>
-        <article class="chart-card">
+        <article class="chart-card" data-rf-instrument>
           <div class="chart-heading"><h3>RF signal · estimated frame loss</h3><span id="rfNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>RSSI</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--orange)"></span>Estimated loss</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>RSSI</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--orange)"></span>Estimated loss</span></div>
           <canvas id="rfChart" role="img" aria-label="RSSI and estimated frame loss trend chart"></canvas>
         </article>
       </div>
@@ -1611,7 +2117,7 @@ function bootstrap() {
         <div class="panel-heading"><h2>Weather indicators</h2><span>automatic</span></div>
         <div id="alertsList" class="alerts-list" aria-live="polite"></div>
       </article>
-      <article class="panel">
+      <article class="panel" data-rf-instrument>
         <div class="panel-heading"><h2>Receiver diagnostics</h2><span>RF &amp; decoder health</span></div>
         <dl class="diagnostics-list">
           <div><dt>Frames</dt><dd id="diagnosticFrames">—</dd></div>
@@ -1631,6 +2137,8 @@ function bootstrap() {
           <div><dt>Plausibility</dt><dd id="diagnosticPlausibility">—</dd></div>
           <div><dt>XIAO history</dt><dd id="diagnosticHistory">—</dd></div>
         </dl>
+        <div class="panel-subheading">RSSI · live receiver gauge</div>
+        <canvas id="rssiGaugeChart" class="gauge-canvas gauge-canvas-compact" data-height="72" role="img" aria-label="Receiver RSSI gauge from minus 100 to minus 40 dBm"></canvas>
         <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
         <button id="clearHistory" class="clear-button" type="button">Clear browser history</button>
       </article>
@@ -1640,6 +2148,22 @@ function bootstrap() {
   `;
   document.body.appendChild(root);
   document.title = MOCKUP ? "Bresser dashboard · HTML mockup" : "Bresser dashboard · Live";
+  buildCompassTicks();
+  startHeartbeatClock();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") return;
+    updateHeartbeat();
+    queueRender();
+    scheduleInstrumentAnimation();
+  });
+  if (reducedMotionQuery) {
+    const motionPreferenceChanged = () => {
+      startHeartbeatClock();
+      scheduleInstrumentAnimation();
+    };
+    if (typeof reducedMotionQuery.addEventListener === "function") reducedMotionQuery.addEventListener("change", motionPreferenceChanged);
+    else if (typeof reducedMotionQuery.addListener === "function") reducedMotionQuery.addListener(motionPreferenceChanged);
+  }
   enhanceLayout();
   bindControls();
   if (MOCKUP) {
