@@ -58,7 +58,55 @@ assert 'event.key !== "ArrowUp"' in js and 'event.key !== "ArrowDown"' in js
 for control in ["layoutEdit", "layoutExpand", "layoutCollapse", "layoutReset", "layoutStatus"]:
     assert control in defined and control in referenced, f"Missing layout control: {control}"
 
+required_telemetry_ids = {
+    "heroTemperature", "heroFeelsLike", "heroDewPoint", "heroWindCompass",
+    "heroWindSpeed", "heroWindGust", "heroWindDirection", "heroWindForce",
+    "heroPressure", "heroPressureTendency", "heroStormWatch", "heroRainRate",
+    "heroRainTotal", "heroRainEvent", "heroRainState", "heartbeatDot",
+    "heartbeatAge", "heartbeatState", "heartbeatFrame", "uvGaugeChart",
+    "rssiGaugeChart", "compassFineTicks",
+}
+assert required_telemetry_ids <= defined, f"Missing telemetry IDs: {sorted(required_telemetry_ids - defined)}"
+assert required_telemetry_ids <= referenced, f"Unbound telemetry IDs: {sorted(required_telemetry_ids - referenced)}"
+assert js.index('class="hero-flight-deck"') < js.index('class="status-strip"'), "Hero must precede the five movable sections"
+assert "const MAX_POINTS = 720" in js
+assert "Math.min(window.devicePixelRatio || 1, 2)" in js
+assert "sampleMinValue" in js and "sampleMaxValue" in js
+record_frame_block = js.split("function recordFrame(payload) {", 1)[1].split("function scheduleSample()", 1)[0]
+assert "if (lastFrameCounter === value) return;" in record_frame_block
+assert "lastFrameCounter = value;" in record_frame_block
+assert "lastFrameAt = now;" in record_frame_block
+assert "updateHeartbeat();" in record_frame_block
+assert "requestAnimationFrame" in js and "function prefersReducedMotion()" in js
+assert "setInterval(animateInstruments" not in js
+assert "prefers-reduced-motion: reduce" in css
+assert "font-variant-numeric: tabular-nums lining-nums" in css
+assert "grid-template-areas:" in css
+assert "min-height: 44px" in css and "width: 44px" in css
+for state_class in ["link-stale", "link-offline", "station-offline", "plausibility-warning", "pressure-stale", "pressure-alert", "storm-watch"]:
+    assert f'root.classList.toggle("{state_class}"' in js, f"Missing semantic instrument state: {state_class}"
+for forbidden in ["backdrop-filter", "linear-gradient(90deg", "#c5a3ff", "#75a7ff", "@import"]:
+    assert forbidden not in js + css, f"Forbidden dashboard dependency or visual effect: {forbidden}"
+assert not re.search(r"(?:src|href)=[\"']https?://", js + css), "Dashboard assets must remain local"
+
+def luminance(color):
+    channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+def contrast(first, second):
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+tokens = dict(re.findall(r"--([\w-]+):\s*(#[0-9A-Fa-f]{6});", css))
+for foreground in ["text", "muted", "faint", "cyan", "ice", "amber", "orange", "emerald", "crimson", "neutral"]:
+    for background in ["bg", "surface", "raised", "well"]:
+        ratio = contrast(tokens[foreground], tokens[background])
+        assert ratio >= 4.5, f"Insufficient contrast: --{foreground} on --{background} is {ratio:.2f}:1"
+
 print(f"Dashboard static checks passed: {len(entities)} entities, {len(defined)} unique IDs, {len(referenced)} referenced IDs")
 print(f"Dynamic layout checks passed: {len(layout_sections)} sections, persistent storage, pointer/touch and keyboard reordering")
+print("Telemetry hero, frame heartbeat, damped motion, semantic states and local-only asset checks passed")
+print("WCAG AA token contrast passed on obsidian, graphite, raised and recessed surfaces")
 print("Mockup covers every entity and uses only the firmware's local CSS/JS assets")
 print("Main UI widget includes the new read-only moisture and transmitter entities")
