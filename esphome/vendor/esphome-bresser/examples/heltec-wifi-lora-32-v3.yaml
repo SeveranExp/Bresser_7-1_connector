@@ -32,7 +32,11 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://elemakil/esphome-bresser@main
+  - source:
+      type: git
+      url: https://github.com/SeveranExp/Bresser_7-1_connector
+      ref: main
+      path: esphome/vendor/esphome-bresser/components
     components: [bresser]
 
 logger:
