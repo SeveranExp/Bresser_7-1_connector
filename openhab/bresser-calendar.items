@@ -1,0 +1,11 @@
+Number BresserRainPrevious "Previous receiver rain total [%.3f mm]" <rain>
+Number BresserRainDaily "Rain today [%.3f mm]" <rain>
+Number BresserRainWeekly "Rain this week [%.3f mm]" <rain>
+Number BresserRainMonthly "Rain this month [%.3f mm]" <rain>
+Number BresserTemperatureDailyMin "Outdoor temperature daily minimum [%.1f °C]" <temperature>
+Number BresserTemperatureDailyMax "Outdoor temperature daily maximum [%.1f °C]" <temperature>
+Number BresserHumidityDailyMin "Outdoor humidity daily minimum [%.0f %%]" <humidity>
+Number BresserHumidityDailyMax "Outdoor humidity daily maximum [%.0f %%]" <humidity>
+Number BresserWindGustDailyMax "Wind gust daily maximum [%.1f m/s]" <wind>
+Number BresserPressureDailyMin "Pressure daily minimum [%.1f hPa]" <pressure>
+Number BresserPressureDailyMax "Pressure daily maximum [%.1f hPa]" <pressure>

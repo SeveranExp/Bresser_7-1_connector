@@ -23,5 +23,10 @@ for path in [
     with open(path, encoding="utf-8") as handle:
         data = json.load(handle)
     assert isinstance(data["samples"], list)
+    assert isinstance(data["records"], dict)
+    assert len(data["wind_direction_5m"]["bins"]) == 16
+    assert "pressure_offset" in data
+    if data["samples"]:
+        assert "pressure_relative" in data["samples"][0]
     print(f"{path}: valid {data['resolution']} JSON with {len(data['samples'])} samples")
 PY

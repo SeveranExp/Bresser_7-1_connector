@@ -12,13 +12,27 @@ end
 
 rule "Bresser decoded link alert"
 when
-  Item bresser_decoded_link_stale changed
+  Item bresser_decoded_link_offline changed
 then
-  if (bresser_decoded_link_stale.state == ON) {
-    BresserLinkAlert.postUpdate("Decoded Bresser frames are stale")
-    logWarning("bresser-alerts", "Decoded Bresser link is stale")
+  if (bresser_decoded_link_offline.state == ON) {
+    BresserLinkAlert.postUpdate("Decoded Bresser frames have been offline for 15 minutes")
+    logWarning("bresser-alerts", "Decoded Bresser link has been offline for 15 minutes")
   } else {
     BresserLinkAlert.postUpdate("")
+  }
+end
+
+rule "Bresser measurement plausibility alert"
+when
+  Item bresser_measurement_plausibility_warning changed or
+  Item bresser_plausibility_issues changed
+then
+  if (bresser_measurement_plausibility_warning.state == ON) {
+    val issues = bresser_plausibility_issues.state.toString
+    BresserPlausibilityAlert.postUpdate("Outside configured ranges: " + issues)
+    logWarning("bresser-alerts", "Bresser plausibility warning: " + issues)
+  } else {
+    BresserPlausibilityAlert.postUpdate("")
   }
 end
 

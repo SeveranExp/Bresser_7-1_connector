@@ -1,7 +1,12 @@
+const MOCKUP = window.BRESSER_DASHBOARD_MOCKUP__ === true;
+
 const ENTITY = Object.freeze({
   temperature: "sensor/Temperature",
   humidity: "sensor/Humidity",
   dewPoint: "sensor/Dew Point",
+  windChill: "sensor/Wind Chill",
+  heatIndex: "sensor/Heat Index",
+  feelsLike: "sensor/Feels Like",
   windSpeed: "sensor/Wind Speed",
   windGust: "sensor/Wind Gust",
   windDirection: "sensor/Wind Direction",
@@ -9,6 +14,9 @@ const ENTITY = Object.freeze({
   rain: "sensor/Rain",
   rainRate5m: "sensor/Rain Rate 5m",
   rainRate1h: "sensor/Rain Rate 1h",
+  rainRate10m: "sensor/Rain Rate 10m",
+  rainTotal1h: "sensor/Rain Total 1h",
+  rainTotalSinceReset: "sensor/Rain Total Since Reset",
   rainEventTotal: "sensor/Rain Event Total",
   windAverage: "sensor/Wind Average 10m",
   windGustMax: "sensor/Wind Gust Max 10m",
@@ -25,6 +33,8 @@ const ENTITY = Object.freeze({
   frameInterval: "sensor/Frame Interval Average",
   frameJitter: "sensor/Frame Interval Jitter",
   pressure: "sensor/Pressure",
+  pressureRelative: "sensor/Pressure Relative",
+  pressureOffset: "number/Pressure Offset",
   pressureRate: "sensor/Pressure Rate",
   pressureTendency: "sensor/Pressure Tendency 3h",
   historyRaw: "sensor/History Raw Samples",
@@ -35,10 +45,13 @@ const ENTITY = Object.freeze({
   rainActive: "binary_sensor/Rain Active",
   windLull: "binary_sensor/Wind Lull",
   linkStale: "binary_sensor/Decoded Link Stale",
+  linkOffline: "binary_sensor/Decoded Link Offline",
+  plausibilityWarning: "binary_sensor/Measurement Plausibility Warning",
   pressureStale: "binary_sensor/Pressure Input Stale",
   pressureFallingFast: "binary_sensor/Pressure Falling Fast",
   stormWatch: "binary_sensor/Storm Watch",
   lastSeen: "text_sensor/Last Seen",
+  plausibilityIssues: "text_sensor/Plausibility Issues",
   transmitter: "text_sensor/Transmitter ID",
   rawFrame: "text_sensor/Last Raw Frame",
   unknownDevices: "text_sensor/Unknown Bresser devices"
@@ -48,6 +61,10 @@ const ENTITY_IDS = new Set(Object.values(ENTITY));
 const WEATHER_ENTITY_IDS = new Set([
   ENTITY.temperature,
   ENTITY.humidity,
+  ENTITY.dewPoint,
+  ENTITY.windChill,
+  ENTITY.heatIndex,
+  ENTITY.feelsLike,
   ENTITY.windSpeed,
   ENTITY.windGust,
   ENTITY.windDirection,
@@ -59,7 +76,7 @@ const WEATHER_ENTITY_IDS = new Set([
 const STORAGE_KEY = "bresser-weather-dashboard-history-v1";
 const MAX_POINTS = 720;
 const state = new Map();
-const history = loadHistory();
+const history = MOCKUP ? [...(window.BRESSER_DASHBOARD_MOCKUP_BROWSER_HISTORY__ || [])] : loadHistory();
 const frameEvents = [];
 let weatherDirty = false;
 let lastSampleFrame = history.length > 0 ? history[history.length - 1].frame : null;
@@ -73,6 +90,8 @@ let receiverUptime = null;
 let connectionMode = "";
 let connectionText = "";
 let deviceHistory = [];
+let deviceRecords = {};
+let deviceWindDirection = { samples: 0, coverage_s: 0, bins: Array(16).fill(0) };
 let deviceHistoryError = "";
 let deviceHistoryLoading = false;
 
@@ -150,6 +169,13 @@ function formatAxisTime(timestamp) {
   return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatRecordTime(timestamp) {
+  if (!Number.isFinite(timestamp)) return "time unavailable";
+  return new Date(timestamp).toLocaleString([], {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+}
+
 function formatUptime(seconds) {
   if (!Number.isFinite(seconds)) return "—";
   const days = Math.floor(seconds / 86400);
@@ -170,6 +196,7 @@ function loadHistory() {
 }
 
 function saveHistory() {
+  if (MOCKUP) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
   } catch {
@@ -207,6 +234,7 @@ function scheduleSample() {
 }
 
 function sampleHistory() {
+  if (MOCKUP) return;
   const frame = numberFor("frames");
   if (!Number.isFinite(frame)) return;
   if (frame === lastSampleFrame) {
@@ -220,6 +248,9 @@ function sampleHistory() {
     temperature: numberFor("temperature"),
     humidity: numberFor("humidity"),
     dewPoint: numberFor("dewPoint"),
+    windChill: numberFor("windChill"),
+    heatIndex: numberFor("heatIndex"),
+    feelsLike: numberFor("feelsLike"),
     windSpeed: numberFor("windSpeed"),
     windGust: numberFor("windGust"),
     windDirection: numberFor("windDirection"),
@@ -229,10 +260,15 @@ function sampleHistory() {
     illuminance: numberFor("illuminance"),
     rssi: numberFor("rssi"),
     rainRate: numberFor("rainRate5m"),
+    rainRate10m: numberFor("rainRate10m"),
+    rainTotal1h: numberFor("rainTotal1h"),
+    rainTotalSinceReset: numberFor("rainTotalSinceReset"),
     rainEvent: numberFor("rainEventTotal"),
     windAverage: numberFor("windAverage"),
     windGustFactor: numberFor("windGustFactor"),
     pressure: numberFor("pressure"),
+    pressureRelative: numberFor("pressureRelative"),
+    pressureOffset: numberFor("pressureOffset"),
     pressureTendency: numberFor("pressureTendency"),
     frameLoss: numberFor("frameLoss")
   };
@@ -267,6 +303,10 @@ function setConnection(mode, text) {
 }
 
 function connectEvents() {
+  if (MOCKUP) {
+    setConnection("live", "Mockup · representative data");
+    return;
+  }
   if (!("EventSource" in window)) {
     setConnection("wait", "Polling · live data");
     pollAll();
@@ -300,7 +340,7 @@ function connectEvents() {
 }
 
 async function pollAll() {
-  if (polling) return;
+  if (MOCKUP || polling) return;
   polling = true;
   try {
     for (const id of ENTITY_IDS) {
@@ -318,18 +358,6 @@ async function pollAll() {
   } finally {
     polling = false;
   }
-}
-
-function heatIndex(temperature, humidity) {
-  if (!Number.isFinite(temperature) || !Number.isFinite(humidity) || temperature < 27 || humidity < 40) return null;
-  const fahrenheit = temperature * 9 / 5 + 32;
-  const r = humidity;
-  const index = -42.379 + 2.04901523 * fahrenheit + 10.14333127 * r
-    - 0.22475541 * fahrenheit * r - 0.00683783 * fahrenheit * fahrenheit
-    - 0.05481717 * r * r + 0.00122874 * fahrenheit * fahrenheit * r
-    + 0.00085282 * fahrenheit * r * r
-    - 0.00000118 * fahrenheit * fahrenheit * r * r;
-  return (index - 32) * 5 / 9;
 }
 
 function windCardinal(degrees) {
@@ -364,6 +392,7 @@ function lightLevel(value) {
 }
 
 function frameRate() {
+  if (MOCKUP) return 4.9;
   const cutoff = Date.now() - 5 * 60 * 1000;
   const recent = frameEvents.filter(event => event.time >= cutoff);
   if (recent.length < 2) return null;
@@ -386,11 +415,20 @@ async function fetchDeviceHistory() {
   if (deviceHistoryLoading) return;
   deviceHistoryLoading = true;
   try {
-    const response = await fetch("/api/bresser/history?limit=288", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
+    let data;
+    if (MOCKUP) {
+      data = window.BRESSER_DASHBOARD_MOCKUP_DEVICE_HISTORY__;
+    } else {
+      const response = await fetch("/api/bresser/history?limit=288", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      data = await response.json();
+    }
     if (!data || !Array.isArray(data.samples)) throw new Error("Invalid history response");
     deviceHistory = data.samples.filter(point => point && Number.isFinite(point.time));
+    deviceRecords = data.records && typeof data.records === "object" ? data.records : {};
+    deviceWindDirection = data.wind_direction_5m && Array.isArray(data.wind_direction_5m.bins)
+      ? data.wind_direction_5m
+      : { samples: 0, coverage_s: 0, bins: Array(16).fill(0) };
     deviceHistoryError = "";
   } catch (error) {
     deviceHistoryError = String(error && error.message ? error.message : error);
@@ -416,7 +454,8 @@ function render() {
   const online = boolFor("online");
   const batteryLow = boolFor("batteryLow");
   const rainRate = numberFor("rainRate5m");
-  const rainRate1h = numberFor("rainRate1h");
+  const rainRate10m = numberFor("rainRate10m");
+  const rainTotal1h = numberFor("rainTotal1h");
   const rainEvent = numberFor("rainEventTotal");
   const windAverage = numberFor("windAverage");
   const windGustMax = numberFor("windGustMax");
@@ -424,13 +463,18 @@ function render() {
   const frameLoss = numberFor("frameLoss");
   const frameJitter = numberFor("frameJitter");
   const pressure = numberFor("pressure");
+  const pressureRelative = numberFor("pressureRelative");
+  const pressureOffset = numberFor("pressureOffset");
   const pressureRate = numberFor("pressureRate");
   const pressureTendency = numberFor("pressureTendency");
   const pressureStale = boolFor("pressureStale");
   const linkStale = boolFor("linkStale");
-  const heat = heatIndex(temperature, humidity);
+  const linkOffline = boolFor("linkOffline");
+  const feelsLike = numberFor("feelsLike");
+  const windChill = numberFor("windChill");
+  const heatIndex = numberFor("heatIndex");
 
-  setText("connectionLast", lastDataAt ? `Updated ${formatTime(lastDataAt)}` : "Waiting for the first frame");
+  setText("connectionLast", MOCKUP ? "Representative data · design mockup" : lastDataAt ? `Updated ${formatTime(lastDataAt)}` : "Waiting for the first frame");
   setStatus("onlineState", online === null ? "—" : online ? "Online" : "Offline", online === null ? "" : online ? "good" : "bad");
   setStatus("batteryState", batteryLow === null ? "—" : batteryLow ? "Low" : "OK", batteryLow === null ? "" : batteryLow ? "warn" : "good");
   setText("lastSeenState", textFor("lastSeen"));
@@ -438,7 +482,12 @@ function render() {
 
   setText("temperatureValue", formatNumber(temperature, 1));
   setText("temperatureUnit", unitFor("temperature", "°C"));
-  setText("temperatureFoot", heat === null ? "Heat index shown in warm conditions" : `Heat index ≈ ${formatNumber(heat, 1)} °C`);
+  const feelsLikeDetail = Number.isFinite(windChill)
+    ? `Wind chill ${formatNumber(windChill, 1)} °C`
+    : Number.isFinite(heatIndex) ? `Heat index ${formatNumber(heatIndex, 1)} °C` : "Actual temperature in the valid fallback range";
+  setText("temperatureFoot", `Feels like ${formatNumber(feelsLike, 1)} °C · ${feelsLikeDetail}`);
+  setText("feelsLikeValue", formatNumber(feelsLike, 1));
+  setText("feelsLikeFoot", feelsLikeDetail);
   setText("humidityValue", formatNumber(humidity, 0));
   setText("humidityUnit", unitFor("humidity", "%"));
   setText("dewPointValue", formatNumber(dewPoint, 1));
@@ -449,7 +498,7 @@ function render() {
   setText("windGustValue", formatNumber(windGust, 1));
   setText("windGustUnit", unitFor("windGust", "m/s"));
   setText("windForceValue", formatNumber(windForce, 0));
-  setText("rainValue", formatNumber(rain, 1));
+  setText("rainValue", formatNumber(rain, 3));
   setText("rainUnit", unitFor("rain", "mm"));
   setText("uvValue", formatNumber(uv, 1));
   setText("illuminanceValue", formatInteger(illuminance));
@@ -460,10 +509,12 @@ function render() {
   setText("signalQuality", signalQuality(rssi));
   setText("framesValue", formatInteger(frames));
   setStatus("pressureState", pressureStale === null ? "—" : pressureStale ? "Stale" : "Fresh", pressureStale === null ? "" : pressureStale ? "warn" : "good");
-  setStatus("linkState", linkStale === null ? "—" : linkStale ? "Stale" : "Receiving", linkStale === null ? "" : linkStale ? "bad" : "good");
+  const linkText = linkOffline === true ? "Offline 15m" : linkStale === true ? "Stale 45s" : linkStale === null ? "—" : "Receiving";
+  const linkTone = linkOffline === true ? "bad" : linkStale === true ? "warn" : linkStale === null ? "" : "good";
+  setStatus("linkState", linkText, linkTone);
   setText("rainRateValue", formatNumber(rainRate, 2));
   setText("rainRateUnit", unitFor("rainRate5m", "mm/h"));
-  setText("rainRateFoot", Number.isFinite(rainRate1h) ? `1 h rate ${formatNumber(rainRate1h, 2)} mm/h` : "1 h rate needs five minutes of samples");
+  setText("rainRateFoot", `${Number.isFinite(rainRate10m) ? `${formatNumber(rainRate10m, 2)} mm/h over 10 min` : "10 min rate needs a full window"} · ${Number.isFinite(rainTotal1h) ? `${formatNumber(rainTotal1h, 3)} mm in the past hour` : "1 h total needs a full window"}`);
   setText("windAverageValue", formatNumber(windAverage, 2));
   setText("windAverageUnit", unitFor("windAverage", "m/s"));
   setText("windAverageFoot", Number.isFinite(windGustMax) ? `10 min maximum gust ${formatNumber(windGustMax, 1)} m/s` : "10 min rolling window");
@@ -475,6 +526,12 @@ function render() {
   setText("pressureValue", formatNumber(pressure, 1));
   setText("pressureUnit", unitFor("pressure", "hPa"));
   setText("pressurePanelValue", formatNumber(pressure, 1));
+  setText("pressureRelativeValue", formatNumber(pressureRelative, 1));
+  setText("pressureOffsetValue", `${formatSigned(pressureOffset, 1)} hPa`);
+  const pressureOffsetInput = byId("pressureOffsetInput");
+  if (pressureOffsetInput && document.activeElement !== pressureOffsetInput && Number.isFinite(pressureOffset)) {
+    pressureOffsetInput.value = pressureOffset.toFixed(1);
+  }
   setText("pressureTrendFoot", Number.isFinite(pressureTendency) ? `3 h tendency ${formatSigned(pressureTendency, 1)} hPa` : "3 h tendency needs fresh pressure history");
   setText("pressurePanelTendency", Number.isFinite(pressureTendency)
     ? `${formatSigned(pressureTendency, 1)} hPa over 3 h · ${formatSigned(pressureRate, 2)} hPa/h`
@@ -489,16 +546,19 @@ function render() {
   renderCompass(windDirection, numberFor("windDirectionAverage"), numberFor("windGustFactor"));
   renderUv(uv);
   renderRain(rain, numberFor("rainRate5m"), numberFor("rainEventTotal"));
+  renderRecords();
+  drawWindRose(byId("windRoseChart"), deviceWindDirection, windDirection);
   renderDiagnostics();
-  renderAlerts({ temperature, windGust, uv, online, batteryLow, linkStale, pressureStale,
+  renderAlerts({ temperature, windGust, uv, online, batteryLow, linkStale, linkOffline, pressureStale,
+    plausibilityWarning: boolFor("plausibilityWarning"), plausibilityIssues: textFor("plausibilityIssues"),
     pressureFallingFast: boolFor("pressureFallingFast"), stormWatch: boolFor("stormWatch"),
     rainActive: boolFor("rainActive"), windLull: boolFor("windLull") });
 
-  setText("climateNow", `${formatNumber(temperature, 1)} / ${formatNumber(dewPoint, 1)} °C`);
+  setText("climateNow", `${formatNumber(temperature, 1)} / ${formatNumber(feelsLike, 1)} / ${formatNumber(dewPoint, 1)} °C`);
   setText("windNow", `${formatNumber(windSpeed, 1)} / ${formatNumber(windGust, 1)} m/s`);
   setText("humidityNow", `${formatNumber(humidity, 0)} %`);
-  setText("pressureNow", `${formatNumber(pressure, 1)} hPa · ${formatSigned(pressureTendency, 1)} / 3 h`);
-  setText("rainHistoryNow", `${formatNumber(rainRate, 2)} mm/h · event ${formatNumber(rainEvent, 1)} mm`);
+  setText("pressureNow", `${formatNumber(pressureRelative, 1)} hPa REL · ${formatSigned(pressureTendency, 1)} / 3 h`);
+  setText("rainHistoryNow", `${formatNumber(rainRate, 2)} mm/h · event ${formatNumber(rainEvent, 3)} mm`);
   setText("deviceHistoryStatus", deviceHistoryError
     ? `XIAO history unavailable: ${deviceHistoryError}`
     : `${deviceHistory.length} five-minute aggregates stored on the XIAO`);
@@ -507,6 +567,7 @@ function render() {
     : `Charts begin with real samples · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`);
   drawChart(byId("climateChart"), [
     { key: "temperature", color: "#55d6e8" },
+    { key: "feelsLike", color: "#72e0b1" },
     { key: "dewPoint", color: "#c5a3ff" }
   ], { unit: "°C", empty: "Waiting for temperature samples" });
   drawChart(byId("windChart"), [
@@ -517,7 +578,8 @@ function render() {
     { key: "humidity", color: "#72e0b1" }
   ], { unit: "%", empty: "Waiting for humidity samples" });
   drawChart(byId("pressureChart"), [
-    { key: "pressure", color: "#c5a3ff" }
+    { key: "pressure", color: "#75a7ff" },
+    { key: "pressure_relative", color: "#c5a3ff" }
   ], { unit: "hPa", empty: "Waiting for XIAO pressure aggregates" }, deviceHistory);
   drawChart(byId("rainHistoryChart"), [
     { key: "rain", color: "#55d6e8" }
@@ -545,16 +607,57 @@ function renderUv(uv) {
 }
 
 function renderRain(rain, rate, eventTotal) {
-  setText("rainPanelValue", formatNumber(rain, 1));
-  setText("rainAnalytics", `${formatNumber(rate, 2)} mm/h over 5 min · event ${formatNumber(eventTotal, 1)} mm · ${boolFor("rainActive") ? "rain active" : "no active event"}`);
+  setText("rainPanelValue", formatNumber(rain, 3));
+  setText("rainAnalytics", `${formatNumber(rate, 2)} mm/h over 5 min · ${formatNumber(numberFor("rainRate10m"), 2)} mm/h over 10 min · event ${formatNumber(eventTotal, 3)} mm · ${boolFor("rainActive") ? "rain active" : "no active event"}`);
+  setText("rainTotal1hValue", formatNumber(numberFor("rainTotal1h"), 3));
+  setText("rainTotalResetValue", formatNumber(numberFor("rainTotalSinceReset"), 3));
+  setText("rainRate1hValue", formatNumber(numberFor("rainRate1h"), 2));
   setText("rainPanelUnit", unitFor("rain", "mm"));
   const delta = rainDelta();
   if (delta.reset) {
-    setText("rainDelta", "Rain counter reset detected · openHAB handles long-term totals");
+    setText("rainDelta", "Rain counter reset detected · openHAB handles calendar totals");
   } else if (Number.isFinite(delta.value)) {
-    setText("rainDelta", `${formatNumber(delta.value, 1)} mm accumulated across browser history`);
+    setText("rainDelta", `${formatNumber(delta.value, 3)} mm accumulated across browser history`);
   } else {
     setText("rainDelta", "Session delta appears after two rain samples");
+  }
+}
+
+function renderRecords() {
+  const container = byId("recordsList");
+  if (!container) return;
+  const definitions = [
+    ["temperature_min", "Temperature min", "°C", 1],
+    ["temperature_max", "Temperature max", "°C", 1],
+    ["humidity_min", "Humidity min", "%", 0],
+    ["humidity_max", "Humidity max", "%", 0],
+    ["wind_gust_max", "Maximum gust", "m/s", 1],
+    ["pressure_min", "Pressure min", "hPa", 1],
+    ["pressure_max", "Pressure max", "hPa", 1],
+    ["uv_max", "Maximum UV", "UVI", 1]
+  ];
+  container.replaceChildren();
+  let visible = 0;
+  for (const [key, label, unit, decimals] of definitions) {
+    const record = deviceRecords[key];
+    if (!record) continue;
+    visible++;
+    const row = document.createElement("div");
+    row.className = "record-row";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const value = document.createElement("strong");
+    value.textContent = `${formatNumber(record.value, decimals)} ${unit}`;
+    const time = document.createElement("small");
+    time.textContent = formatRecordTime(record.time);
+    row.append(name, value, time);
+    container.appendChild(row);
+  }
+  if (visible === 0) {
+    const empty = document.createElement("p");
+    empty.className = "records-empty";
+    empty.textContent = "Records appear after valid weather samples. Reset clears extrema and the since-reset rain total.";
+    container.appendChild(empty);
   }
 }
 
@@ -571,6 +674,9 @@ function renderDiagnostics() {
   setText("diagnosticLoss", Number.isFinite(numberFor("frameLoss")) ? `${formatNumber(numberFor("frameLoss"), 1)} %` : "—");
   setText("diagnosticJitter", Number.isFinite(numberFor("frameJitter")) ? `${formatNumber(numberFor("frameJitter"), 2)} s` : "—");
   setText("diagnosticPressure", Number.isFinite(numberFor("pressureTendency")) ? `${formatSigned(numberFor("pressureTendency"), 1)} hPa / 3 h` : "—");
+  setText("diagnosticPressureRelative", `${formatNumber(numberFor("pressureRelative"), 1)} hPa · offset ${formatSigned(numberFor("pressureOffset"), 1)} hPa`);
+  setText("diagnosticLinkOffline", boolFor("linkOffline") === null ? "—" : boolFor("linkOffline") ? "Offline ≥15 min" : "Below 15 min");
+  setText("diagnosticPlausibility", textFor("plausibilityIssues"));
   setText("diagnosticHistory", `${formatInteger(numberFor("historyRaw"))} raw · ${formatInteger(numberFor("historyAggregate"))} aggregates`);
   setText("rawFrame", textFor("rawFrame"));
 }
@@ -581,7 +687,9 @@ function renderAlerts(values) {
   const alerts = [];
   if (values.online === false) alerts.push(["danger", "Outdoor sensor is reported offline. Check RF reception and power."]);
   if (values.batteryLow === true) alerts.push(["warning", "Outdoor sensor battery is low."]);
-  if (values.linkStale === true) alerts.push(["danger", "Decoded 7-in-1 frames are stale. Check RF reception and transmitter filtering."]);
+  if (values.linkOffline === true) alerts.push(["danger", "Decoded 7-in-1 frames have been offline for at least 15 minutes. Check RF reception and transmitter filtering."]);
+  else if (values.linkStale === true) alerts.push(["warning", "Decoded 7-in-1 frames are stale for more than 45 seconds; openHAB notifications wait for 15 minutes."]);
+  if (values.plausibilityWarning === true) alerts.push(["warning", `Measurement plausibility: ${values.plausibilityIssues}. Values are flagged, not discarded; confirm the ranges for your station model.`]);
   if (values.pressureStale === true) alerts.push(["warning", "Pressure input is missing or stale. Tendency and storm watch are disabled."]);
   if (values.pressureFallingFast === true) alerts.push(["warning", "Pressure is falling at least 3 hPa over the estimated 3 h tendency."]);
   if (values.stormWatch === true) alerts.push(["danger", "Experimental storm watch: falling pressure plus gust or rain confirmation. Not an official warning."]);
@@ -600,6 +708,59 @@ function renderAlerts(values) {
     element.textContent = message;
     container.appendChild(element);
   }
+}
+
+function drawWindRose(canvas, histogram, currentDirection) {
+  if (!canvas) return;
+  const bins = histogram && Array.isArray(histogram.bins) && histogram.bins.length === 16
+    ? histogram.bins
+    : Array(16).fill(0);
+  const samples = Number(histogram && histogram.samples) || 0;
+  if (samples === 0) {
+    drawEmpty(canvas, "Waiting for five-minute wind-direction samples");
+    return;
+  }
+  const prepared = prepareCanvas(canvas);
+  if (!prepared) return;
+  const { context, width, height } = prepared;
+  const centerX = width / 2;
+  const centerY = height / 2 - 7;
+  const radius = Math.min(76, width * 0.25);
+  const maximum = Math.max(...bins, 1);
+  const currentBin = Number.isFinite(currentDirection)
+    ? Math.floor((((currentDirection % 360) + 360) % 360 + 11.25) / 22.5) % 16
+    : -1;
+  context.strokeStyle = "rgba(142, 169, 189, 0.18)";
+  context.lineWidth = 1;
+  for (const ring of [0.45, 0.75, 1]) {
+    context.beginPath();
+    context.arc(centerX, centerY, radius * ring, 0, Math.PI * 2);
+    context.stroke();
+  }
+  for (let index = 0; index < 16; index++) {
+    const angle = (index * 22.5 - 90) * Math.PI / 180;
+    const inner = radius * 0.25;
+    const outer = inner + (radius - inner) * (Number(bins[index]) || 0) / maximum;
+    context.beginPath();
+    context.strokeStyle = index === currentBin ? "#55d6e8" : "#75a7ff";
+    context.lineWidth = index === currentBin ? 9 : 7;
+    context.lineCap = "round";
+    context.moveTo(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner);
+    context.lineTo(centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer);
+    context.stroke();
+  }
+  context.fillStyle = "#8ea9bd";
+  context.font = "11px system-ui";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  const labels = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+  for (const [label, degrees] of labels) {
+    const angle = (degrees - 90) * Math.PI / 180;
+    context.fillText(label, centerX + Math.cos(angle) * (radius + 15), centerY + Math.sin(angle) * (radius + 15));
+  }
+  context.fillStyle = "#5f7b91";
+  context.font = "10px system-ui";
+  context.fillText(`${samples} samples · ${Number(histogram.coverage_s) || 0}s coverage`, centerX, height - 8);
 }
 
 function prepareCanvas(canvas) {
@@ -733,6 +894,19 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   }
 }
 
+async function refreshEntity(id) {
+  if (MOCKUP) return;
+  const path = id.split("/").map(part => encodeURIComponent(part)).join("/");
+  const response = await fetch(`/${path}?detail=all`, { cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  applyPayload(await response.json());
+}
+
+async function postEntity(path) {
+  const response = await fetch(path, { method: "POST", cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}
+
 function bindControls() {
   document.querySelectorAll("[data-range]").forEach(button => {
     button.addEventListener("click", () => {
@@ -744,6 +918,10 @@ function bindControls() {
   const clear = byId("clearHistory");
   if (clear) {
     clear.addEventListener("click", () => {
+      if (MOCKUP) {
+        setText("controlStatus", "Mockup only · browser history is unchanged");
+        return;
+      }
       if (!window.confirm("Clear the weather history stored in this browser?")) return;
       history.length = 0;
       frameEvents.length = 0;
@@ -755,6 +933,59 @@ function bindControls() {
         return;
       }
       queueRender();
+    });
+  }
+  const offsetForm = byId("pressureOffsetForm");
+  if (offsetForm) {
+    offsetForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = byId("pressureOffsetInput");
+      const button = byId("pressureOffsetApply");
+      const value = Number(input && input.value);
+      if (!Number.isFinite(value) || value < -100 || value > 100) {
+        setText("controlStatus", "Pressure offset must be between −100 and +100 hPa");
+        return;
+      }
+      if (button) button.disabled = true;
+      try {
+        if (MOCKUP) {
+          applyPayload({ id: ENTITY.pressureOffset, value, state: `${value.toFixed(1)} hPa`, uom: "hPa" });
+          const absolute = numberFor("pressure");
+          if (Number.isFinite(absolute)) {
+            applyPayload({ id: ENTITY.pressureRelative, value: absolute + value, state: `${(absolute + value).toFixed(1)} hPa`, uom: "hPa" });
+          }
+          setText("controlStatus", "Mockup only · no device was changed");
+        } else {
+          await postEntity(`/number/${encodeURIComponent("Pressure Offset")}/set?value=${encodeURIComponent(value.toFixed(1))}`);
+          await refreshEntity(ENTITY.pressureOffset);
+          setText("controlStatus", "Pressure offset saved on the receiver");
+        }
+        queueRender();
+      } catch (error) {
+        setText("controlStatus", `Offset update failed: ${String(error && error.message ? error.message : error)}`);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+  const resetRecords = byId("resetRecords");
+  if (resetRecords) {
+    resetRecords.addEventListener("click", async () => {
+      if (MOCKUP) {
+        setText("controlStatus", "Mockup only · records are unchanged");
+        return;
+      }
+      if (!window.confirm("Clear all weather extrema and the since-reset rain total on the receiver?")) return;
+      resetRecords.disabled = true;
+      try {
+        await postEntity(`/button/${encodeURIComponent("Reset Weather Records")}/press`);
+        await fetchDeviceHistory();
+        setText("controlStatus", "Weather records cleared on the receiver");
+      } catch (error) {
+        setText("controlStatus", `Record reset failed: ${String(error && error.message ? error.message : error)}`);
+      } finally {
+        resetRecords.disabled = false;
+      }
     });
   }
 }
@@ -791,7 +1022,12 @@ function bootstrap() {
       <article class="metric metric-primary" style="--accent: var(--cyan)">
         <div class="metric-head"><span>Temperature</span><span class="metric-icon">🌡️</span></div>
         <div class="metric-value"><span id="temperatureValue">—</span><span id="temperatureUnit" class="metric-unit">°C</span></div>
-        <div id="temperatureFoot" class="metric-foot">Heat index shown in warm conditions</div>
+        <div id="temperatureFoot" class="metric-foot">Feels-like calculation uses valid formula domains</div>
+      </article>
+      <article class="metric" style="--accent: var(--green)">
+        <div class="metric-head"><span>Feels like</span><span class="metric-icon">◐</span></div>
+        <div class="metric-value"><span id="feelsLikeValue">—</span><span class="metric-unit">°C</span></div>
+        <div id="feelsLikeFoot" class="metric-foot">Wind chill · heat index · actual fallback</div>
       </article>
       <article class="metric" style="--accent: var(--blue)">
         <div class="metric-head"><span>Humidity</span><span class="metric-icon">💧</span></div>
@@ -896,6 +1132,11 @@ function bootstrap() {
         </div>
       </article>
       <article class="panel">
+        <div class="panel-heading"><h2>Wind rose</h2><span>16 sectors · past 5 min</span></div>
+        <canvas id="windRoseChart" role="img" aria-label="Five-minute wind direction histogram"></canvas>
+        <p class="panel-footnote">Bar length shows sample count per direction. The cyan sector is the latest reported direction.</p>
+      </article>
+      <article class="panel">
         <div class="panel-heading"><h2>UV exposure</h2><span>0–12+ index</span></div>
         <div class="uv-value"><strong id="uvPanelValue">—</strong><span>UVI</span></div>
         <div class="uv-track"><span id="uvMarker" class="uv-marker"></span></div>
@@ -906,18 +1147,38 @@ function bootstrap() {
         <div class="panel-heading"><h2>Rain monitor</h2><span>rate · event · counter</span></div>
         <div class="rain-value"><strong id="rainPanelValue">—</strong><span id="rainPanelUnit">mm</span></div>
         <p id="rainAnalytics" class="rain-delta">Waiting for rain counter samples</p>
+        <dl class="data-list">
+          <div><dt>Past 60 min total</dt><dd><span id="rainTotal1hValue">—</span> mm</dd></div>
+          <div><dt>Since manual reset</dt><dd><span id="rainTotalResetValue">—</span> mm</dd></div>
+          <div><dt>1 h average rate</dt><dd><span id="rainRate1hValue">—</span> mm/h</dd></div>
+        </dl>
         <p id="rainDelta" class="rain-delta">Session delta appears after two rain samples</p>
         <div class="mini-meter"><span style="width: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan))"></span></div>
         <div class="meter-caption"><span>Counter</span><span>openHAB → totals &amp; history</span></div>
       </article>
       <article class="panel">
         <div class="panel-heading"><h2>Pressure &amp; tendency</h2><span>openHAB → MQTT</span></div>
-        <div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div>
+        <div class="pressure-comparison">
+          <div><span>Absolute</span><div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div></div>
+          <div><span>Relative</span><div class="rain-value"><strong id="pressureRelativeValue">—</strong><span>hPa</span></div></div>
+        </div>
+        <p class="pressure-offset-readout">Configured offset <strong id="pressureOffsetValue">—</strong></p>
         <p id="pressurePanelTendency" class="rain-delta">Waiting for fresh pressure history</p>
         <div class="mini-meter"><span id="pressureTrendBar"></span></div>
         <div class="meter-caption"><span>−6 hPa</span><span>3 h regression · +6 hPa</span></div>
+        <form id="pressureOffsetForm" class="control-row">
+          <label for="pressureOffsetInput">Offset hPa</label>
+          <input id="pressureOffsetInput" type="number" min="-100" max="100" step="0.1" value="0.0" inputmode="decimal">
+          <button id="pressureOffsetApply" type="submit">Apply</button>
+        </form>
+      </article>
+      <article class="panel records-panel">
+        <div class="panel-heading"><h2>Weather records</h2><span>since boot / manual reset</span></div>
+        <div id="recordsList" class="records-list"></div>
+        <button id="resetRecords" class="record-reset" type="button">Reset receiver records</button>
       </article>
     </section>
+    <p id="controlStatus" class="control-status" aria-live="polite"></p>
 
     <section class="charts-section">
       <div class="section-heading">
@@ -930,9 +1191,9 @@ function bootstrap() {
       </div>
       <div class="charts-grid">
         <article class="chart-card">
-          <div class="chart-heading"><h3>Temperature &amp; dew point</h3><span id="climateNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Dew point</span></div>
-          <canvas id="climateChart" role="img" aria-label="Temperature and dew point trend chart"></canvas>
+          <div class="chart-heading"><h3>Temperature · feels like · dew point</h3><span id="climateNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>Feels like</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Dew point</span></div>
+          <canvas id="climateChart" role="img" aria-label="Temperature, feels-like and dew point trend chart"></canvas>
         </article>
         <article class="chart-card">
           <div class="chart-heading"><h3>Wind average &amp; gust</h3><span id="windNow" class="chart-now">—</span></div>
@@ -945,9 +1206,9 @@ function bootstrap() {
           <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
         </article>
         <article class="chart-card">
-          <div class="chart-heading"><h3>Pressure · XIAO 5 min aggregates</h3><span id="pressureNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Pressure</span></div>
-          <canvas id="pressureChart" role="img" aria-label="Pressure history from the XIAO"></canvas>
+          <div class="chart-heading"><h3>Absolute &amp; relative pressure · XIAO 5 min</h3><span id="pressureNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--blue)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Relative</span></div>
+          <canvas id="pressureChart" role="img" aria-label="Absolute and relative pressure history from the XIAO"></canvas>
         </article>
         <article class="chart-card">
           <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
@@ -978,6 +1239,9 @@ function bootstrap() {
           <div><dt>Estimated loss</dt><dd id="diagnosticLoss">—</dd></div>
           <div><dt>Interval jitter</dt><dd id="diagnosticJitter">—</dd></div>
           <div><dt>Pressure tendency</dt><dd id="diagnosticPressure">—</dd></div>
+          <div><dt>Relative pressure</dt><dd id="diagnosticPressureRelative">—</dd></div>
+          <div><dt>Sustained offline</dt><dd id="diagnosticLinkOffline">—</dd></div>
+          <div><dt>Plausibility</dt><dd id="diagnosticPlausibility">—</dd></div>
           <div><dt>XIAO history</dt><dd id="diagnosticHistory">—</dd></div>
         </dl>
         <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
@@ -988,17 +1252,24 @@ function bootstrap() {
     <footer class="footer"><span>ESPHome · local CSS/JS · SSE + REST · /api/bresser/history</span><span>Long-term persistence and automations: openHAB Main UI</span></footer>
   `;
   document.body.appendChild(root);
-  document.title = "Bresser dashboard · Live";
+  document.title = MOCKUP ? "Bresser dashboard · HTML mockup" : "Bresser dashboard · Live";
   bindControls();
-  connectEvents();
-  fetchDeviceHistory();
-  setInterval(fetchDeviceHistory, 60000);
-  setTimeout(() => {
-    if (state.size === 0) pollAll();
-  }, 1800);
-  setInterval(() => {
-    if (!eventSource || eventSource.readyState !== EventSource.OPEN) pollAll();
-  }, 15000);
+  if (MOCKUP) {
+    receiverUptime = 2 * 86400 + 3 * 3600 + 24 * 60;
+    for (const payload of window.BRESSER_DASHBOARD_MOCKUP_ENTITIES__ || []) applyPayload(payload);
+    connectEvents();
+    fetchDeviceHistory();
+  } else {
+    connectEvents();
+    fetchDeviceHistory();
+    setInterval(fetchDeviceHistory, 60000);
+    setTimeout(() => {
+      if (state.size === 0) pollAll();
+    }, 1800);
+    setInterval(() => {
+      if (!eventSource || eventSource.readyState !== EventSource.OPEN) pollAll();
+    }, 15000);
+  }
   window.addEventListener("resize", queueRender);
   queueRender();
 }

@@ -64,8 +64,14 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   partition free. Host analytics tests and ASan/UBSan pass, including wrapped-ring JSON. Dashboard
   SSE/REST/raw-only regressions and simulated analytics/history checks pass. Generated HTML uses only
   local `/0.css` and `/0.js`; the history handler and MQTT pressure topic are present.
+- **Session 11 (manual features + exact mockup):** base and OLED-inclusive configs **valid** on
+  ESPHome 2026.12.3; full compile **SUCCESS** on ESP-IDF 6.1.1 — flash **56.6%
+  (1037947 / 1835008 bytes)**, RAM **49.9% (170407 / 341760 bytes)**, with **43%** of the smallest app
+  partition free. IRAM reports 100% but linking succeeds. New host/dashboard/mockup/control checks pass;
+  decoded embedded CSS/JS matches the repository byte-for-byte and the index uses only local assets.
 - **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings,
-  and dashboard rendering on the physical receiver.
+  MQTT/openHAB calendar rules and persistence, dashboard rendering, and offset/reset controls on the
+  physical receiver.
 
 ## Placement & power — recommendation and alternatives
 

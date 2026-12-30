@@ -1,0 +1,155 @@
+rule "Accumulate Bresser calendar rain totals"
+when
+  Item bresser_rain_total_since_reset changed
+then
+  val sourceState = bresser_rain_total_since_reset.state
+  var current = Double.NaN
+  if (sourceState instanceof QuantityType) {
+    current = (sourceState as QuantityType).toUnit("mm").doubleValue
+  } else if (sourceState instanceof Number) {
+    current = (sourceState as Number).doubleValue
+  }
+  if (!Double.isNaN(current)) {
+    if (BresserRainPrevious.state instanceof Number) {
+      val previous = (BresserRainPrevious.state as Number).doubleValue
+      var delta = current
+      if (current >= previous) {
+        delta = current - previous
+      }
+      if (delta > 0.0) {
+        if (BresserRainDaily.state instanceof Number) {
+          BresserRainDaily.postUpdate((BresserRainDaily.state as Number).doubleValue + delta)
+        }
+        if (BresserRainWeekly.state instanceof Number) {
+          BresserRainWeekly.postUpdate((BresserRainWeekly.state as Number).doubleValue + delta)
+        }
+        if (BresserRainMonthly.state instanceof Number) {
+          BresserRainMonthly.postUpdate((BresserRainMonthly.state as Number).doubleValue + delta)
+        }
+      }
+    }
+    BresserRainPrevious.postUpdate(current)
+  }
+end
+
+rule "Initialize Bresser calendar rain totals"
+when
+  System started
+then
+  if (!(BresserRainDaily.state instanceof Number)) BresserRainDaily.postUpdate(0.0)
+  if (!(BresserRainWeekly.state instanceof Number)) BresserRainWeekly.postUpdate(0.0)
+  if (!(BresserRainMonthly.state instanceof Number)) BresserRainMonthly.postUpdate(0.0)
+  val sourceState = bresser_rain_total_since_reset.state
+  if (sourceState instanceof QuantityType) {
+    BresserRainPrevious.postUpdate((sourceState as QuantityType).toUnit("mm").doubleValue)
+  } else if (sourceState instanceof Number) {
+    BresserRainPrevious.postUpdate((sourceState as Number).doubleValue)
+  }
+end
+
+rule "Reset Bresser daily calendar values"
+when
+  Time cron "0 0 0 * * ?"
+then
+  BresserRainDaily.postUpdate(0.0)
+  BresserTemperatureDailyMin.postUpdate(NULL)
+  BresserTemperatureDailyMax.postUpdate(NULL)
+  BresserHumidityDailyMin.postUpdate(NULL)
+  BresserHumidityDailyMax.postUpdate(NULL)
+  BresserWindGustDailyMax.postUpdate(NULL)
+  BresserPressureDailyMin.postUpdate(NULL)
+  BresserPressureDailyMax.postUpdate(NULL)
+end
+
+rule "Reset Bresser weekly rain total"
+when
+  Time cron "0 0 0 ? * MON"
+then
+  BresserRainWeekly.postUpdate(0.0)
+end
+
+rule "Reset Bresser monthly rain total"
+when
+  Time cron "0 0 0 1 * ?"
+then
+  BresserRainMonthly.postUpdate(0.0)
+end
+
+rule "Track Bresser daily temperature extrema"
+when
+  Item bresser_temperature changed
+then
+  val sourceState = bresser_temperature.state
+  var current = Double.NaN
+  if (sourceState instanceof QuantityType) {
+    current = (sourceState as QuantityType).toUnit("°C").doubleValue
+  } else if (sourceState instanceof Number) {
+    current = (sourceState as Number).doubleValue
+  }
+  if (!Double.isNaN(current)) {
+    if (!(BresserTemperatureDailyMin.state instanceof Number) || current < (BresserTemperatureDailyMin.state as Number).doubleValue) {
+      BresserTemperatureDailyMin.postUpdate(current)
+    }
+    if (!(BresserTemperatureDailyMax.state instanceof Number) || current > (BresserTemperatureDailyMax.state as Number).doubleValue) {
+      BresserTemperatureDailyMax.postUpdate(current)
+    }
+  }
+end
+
+rule "Track Bresser daily humidity extrema"
+when
+  Item bresser_humidity changed
+then
+  val sourceState = bresser_humidity.state
+  var current = Double.NaN
+  if (sourceState instanceof QuantityType) {
+    current = (sourceState as QuantityType).toUnit("%").doubleValue
+  } else if (sourceState instanceof Number) {
+    current = (sourceState as Number).doubleValue
+  }
+  if (!Double.isNaN(current)) {
+    if (!(BresserHumidityDailyMin.state instanceof Number) || current < (BresserHumidityDailyMin.state as Number).doubleValue) {
+      BresserHumidityDailyMin.postUpdate(current)
+    }
+    if (!(BresserHumidityDailyMax.state instanceof Number) || current > (BresserHumidityDailyMax.state as Number).doubleValue) {
+      BresserHumidityDailyMax.postUpdate(current)
+    }
+  }
+end
+
+rule "Track Bresser daily maximum wind gust"
+when
+  Item bresser_wind_gust changed
+then
+  val sourceState = bresser_wind_gust.state
+  var current = Double.NaN
+  if (sourceState instanceof QuantityType) {
+    current = (sourceState as QuantityType).toUnit("m/s").doubleValue
+  } else if (sourceState instanceof Number) {
+    current = (sourceState as Number).doubleValue
+  }
+  if (!Double.isNaN(current) && (!(BresserWindGustDailyMax.state instanceof Number) || current > (BresserWindGustDailyMax.state as Number).doubleValue)) {
+    BresserWindGustDailyMax.postUpdate(current)
+  }
+end
+
+rule "Track Bresser daily pressure extrema"
+when
+  Item bresser_pressure_input changed
+then
+  val sourceState = bresser_pressure_input.state
+  var current = Double.NaN
+  if (sourceState instanceof QuantityType) {
+    current = (sourceState as QuantityType).toUnit("hPa").doubleValue
+  } else if (sourceState instanceof Number) {
+    current = (sourceState as Number).doubleValue
+  }
+  if (!Double.isNaN(current)) {
+    if (!(BresserPressureDailyMin.state instanceof Number) || current < (BresserPressureDailyMin.state as Number).doubleValue) {
+      BresserPressureDailyMin.postUpdate(current)
+    }
+    if (!(BresserPressureDailyMax.state instanceof Number) || current > (BresserPressureDailyMax.state as Number).doubleValue) {
+      BresserPressureDailyMax.postUpdate(current)
+    }
+  }
+end

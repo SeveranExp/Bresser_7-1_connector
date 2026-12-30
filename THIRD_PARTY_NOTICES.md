@@ -54,9 +54,11 @@ decoder are both preserved; neither notice has been removed or rewritten.
 
 ## 3. Other project material
 
-- The Bresser dashboard files [`esphome/web/bresser-dashboard.css`](esphome/web/bresser-dashboard.css)
-  and [`esphome/web/bresser-dashboard.js`](esphome/web/bresser-dashboard.js) were created for this
-  project and use no third-party charting library, web font, CDN, or hosted frontend.
+- The Bresser dashboard files [`esphome/web/bresser-dashboard.css`](esphome/web/bresser-dashboard.css),
+  [`esphome/web/bresser-dashboard.js`](esphome/web/bresser-dashboard.js), and
+  [`docs/bresser-dashboard-mockup.html`](docs/bresser-dashboard-mockup.html) were created for this
+  project and use no third-party charting library, web font, CDN, hosted frontend, or copied manual
+  artwork. The mockup loads the same project-original assets as the firmware page.
 - The analytics engine and history handler in [`esphome/includes/`](esphome/includes/) were created
   for this project. They use C++ standard-library facilities and ESPHome web-server interfaces; no
   third-party analytics or charting library is vendored.
@@ -64,6 +66,19 @@ decoder are both preserved; neither notice has been removed or rewritten.
   dependency; its source is not vendored or relicensed by this repository.
 - Product names, Bresser documentation, and the station photograph remain attributed to their
   respective owners in [`README.md`](README.md) and the documentation.
+
+## 4. Formula and manual references
+
+- Wind chill uses the metric form of the formula documented by the
+  [US National Weather Service](https://www.weather.gov/safety/cold-wind-chill-chart), only within
+  its stated temperature/wind domain. Heat index uses the
+  [NOAA/NWS Rothfusz regression](https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml),
+  including the documented high-humidity adjustment. These references describe mathematical formulas;
+  no third-party source code or chart artwork is copied.
+- Feature concepts and default plausibility ranges were reviewed from the user-supplied Bresser
+  manual for models 7003200/7803200/7903200. Bresser documentation and product names remain the
+  property of their respective owner. No manual pages or images are redistributed in this repository,
+  and the manual's model numbers are not assumed to identify the user's station.
 
 ## Distribution and modifications
 

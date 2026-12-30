@@ -20,7 +20,9 @@ class BresserAnalytics {
   static constexpr uint32_t NOMINAL_FRAME_MS = 12000;
   static constexpr uint32_t LINK_WINDOW_MS = 15 * 60 * 1000;
   static constexpr uint32_t LINK_STALE_MS = 45 * 1000;
+  static constexpr uint32_t LINK_OFFLINE_MS = 15 * 60 * 1000;
   static constexpr uint32_t WIND_WINDOW_MS = 10 * 60 * 1000;
+  static constexpr uint32_t WIND_DIRECTION_WINDOW_MS = 5 * 60 * 1000;
   static constexpr uint32_t RAIN_EVENT_CLEAR_MS = 10 * 60 * 1000;
   static constexpr uint32_t PRESSURE_WINDOW_MS = 3 * 60 * 60 * 1000;
   static constexpr uint32_t PRESSURE_STALE_MS = 15 * 60 * 1000;
@@ -39,6 +41,45 @@ class BresserAnalytics {
     float illuminance{NAN};
     float rssi{NAN};
     float pressure{NAN};
+    float pressure_relative{NAN};
+  };
+
+  struct Extreme {
+    float value{NAN};
+    uint32_t epoch_s{0};
+    uint32_t time_ms{0};
+  };
+
+  struct Records {
+    Extreme temperature_min;
+    Extreme temperature_max;
+    Extreme humidity_min;
+    Extreme humidity_max;
+    Extreme wind_gust_max;
+    Extreme pressure_min;
+    Extreme pressure_max;
+    Extreme uv_max;
+  };
+
+  struct PlausibilityLimits {
+    float temperature_min{-40.0f};
+    float temperature_max{60.0f};
+    float humidity_min{1.0f};
+    float humidity_max{99.0f};
+    float wind_min{0.0f};
+    float wind_max{50.0f};
+    float rain_min{0.0f};
+    float rain_max{19999.0f};
+    float uv_min{0.0f};
+    float uv_max{16.0f};
+    float illuminance_min{0.0f};
+    float illuminance_max{200000.0f};
+  };
+
+  struct WindDirectionHistogram {
+    std::array<uint16_t, 16> bins{};
+    uint16_t samples{0};
+    uint32_t coverage_s{0};
   };
 
   struct AggregateSample {
@@ -47,6 +88,7 @@ class BresserAnalytics {
     float humidity_sum{0};
     float wind_sum{0};
     float pressure_sum{0};
+    float pressure_relative_sum{0};
     float rssi_sum{0};
     float rain_sum{0};
     float gust_max{NAN};
@@ -55,6 +97,7 @@ class BresserAnalytics {
     uint16_t humidity_count{0};
     uint16_t wind_count{0};
     uint16_t pressure_count{0};
+    uint16_t pressure_relative_count{0};
     uint16_t rssi_count{0};
     uint16_t sample_count{0};
   };
@@ -85,14 +128,33 @@ class BresserAnalytics {
     sample.illuminance = value_(reading.illuminance_lux);
     sample.rssi = reading.rssi;
     sample.pressure = pressure_current_();
+    sample.pressure_relative = std::isfinite(sample.pressure) ? sample.pressure + pressure_offset_ : NAN;
 
     const float rain_delta = process_rain_(sample.rain, now_ms);
+    update_weather_records_(sample);
     push_raw_(sample);
     if (sample.epoch_s != 0) add_weather_aggregate_(sample, rain_delta);
     decoded_frames_++;
     last_frame_ms_ = now_ms;
     has_frame_ = true;
     update_storm_watch_();
+  }
+
+  void set_pressure_offset(float offset) {
+    if (!std::isfinite(offset) || offset < -100.0f || offset > 100.0f) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    pressure_offset_ = offset;
+  }
+
+  void set_plausibility_limits(const PlausibilityLimits &limits) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    plausibility_limits_ = limits;
+  }
+
+  void reset_records() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    records_ = Records{};
+    rain_total_since_reset_ = 0.0f;
   }
 
   void process_pressure(float hpa, uint32_t now_ms, uint32_t epoch_s) {
@@ -110,11 +172,13 @@ class BresserAnalytics {
       pressure_samples_[pressure_next_] = sample;
       pressure_next_ = (pressure_next_ + 1) % PRESSURE_CAPACITY;
       if (pressure_count_ < PRESSURE_CAPACITY) pressure_count_++;
-      if (sample.epoch_s != 0) add_pressure_aggregate_(sample);
+      if (sample.epoch_s != 0) add_pressure_aggregate_(sample, hpa + pressure_offset_);
     }
     have_pressure_ = true;
     last_pressure_hpa_ = hpa;
     last_pressure_ms_ = now_ms;
+    update_extreme_min_(records_.pressure_min, hpa, now_ms, epoch_s);
+    update_extreme_max_(records_.pressure_max, hpa, now_ms, epoch_s);
     update_storm_watch_();
   }
 
@@ -136,6 +200,22 @@ class BresserAnalytics {
   float rain_rate_1h() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return rain_rate_(60 * 60 * 1000, 5 * 60 * 1000);
+  }
+
+  float rain_rate_10m() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const float total = rain_total_(10 * 60 * 1000);
+    return std::isfinite(total) ? total * 6.0f : NAN;
+  }
+
+  float rain_total_1h() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return rain_total_(60 * 60 * 1000);
+  }
+
+  float rain_total_since_reset() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return rain_total_since_reset_;
   }
 
   float rain_event_total() const {
@@ -161,6 +241,11 @@ class BresserAnalytics {
   float wind_direction_average() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return wind_direction_average_(WIND_WINDOW_MS, 60 * 1000);
+  }
+
+  WindDirectionHistogram wind_direction_histogram() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return wind_direction_histogram_();
   }
 
   float wind_gust_factor() const {
@@ -223,9 +308,59 @@ class BresserAnalytics {
     return link_stale_();
   }
 
+  bool link_offline() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return link_silent_(LINK_OFFLINE_MS);
+  }
+
   float pressure() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return have_pressure_ ? last_pressure_hpa_ : NAN;
+  }
+
+  float pressure_offset() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return pressure_offset_;
+  }
+
+  float pressure_relative() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return have_pressure_ ? last_pressure_hpa_ + pressure_offset_ : NAN;
+  }
+
+  float wind_chill() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    return wind_chill_value_(sample.temperature, sample.wind_speed);
+  }
+
+  float heat_index() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    return heat_index_value_(sample.temperature, sample.humidity);
+  }
+
+  float feels_like() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    const float chill = wind_chill_value_(sample.temperature, sample.wind_speed);
+    if (std::isfinite(chill)) return chill;
+    const float heat = heat_index_value_(sample.temperature, sample.humidity);
+    return std::isfinite(heat) ? heat : sample.temperature;
+  }
+
+  bool plausibility_warning() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return !plausibility_issues_().empty();
+  }
+
+  std::string plausibility_issues() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::string issues = plausibility_issues_();
+    return issues.empty() ? "None" : issues;
   }
 
   float pressure_rate() const {
@@ -268,6 +403,11 @@ class BresserAnalytics {
     return static_cast<float>(aggregate_count_);
   }
 
+  Records records() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return records_;
+  }
+
   template<typename Emit>
   void write_history_json(bool raw, size_t limit, Emit &&emit) const {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -280,7 +420,38 @@ class BresserAnalytics {
     append_uint_(out, raw_count_);
     out += ",\"aggregate_samples\":";
     append_uint_(out, aggregate_count_);
-    out += ",\"samples\":[";
+    out += ",\"pressure_offset\":";
+    append_float_(out, pressure_offset_);
+    out += ",\"rain_total_since_reset\":";
+    append_float_(out, rain_total_since_reset_);
+    out += ",\"records\":{";
+    append_record_(out, "temperature_min", records_.temperature_min);
+    out += ',';
+    append_record_(out, "temperature_max", records_.temperature_max);
+    out += ',';
+    append_record_(out, "humidity_min", records_.humidity_min);
+    out += ',';
+    append_record_(out, "humidity_max", records_.humidity_max);
+    out += ',';
+    append_record_(out, "wind_gust_max", records_.wind_gust_max);
+    out += ',';
+    append_record_(out, "pressure_min", records_.pressure_min);
+    out += ',';
+    append_record_(out, "pressure_max", records_.pressure_max);
+    out += ',';
+    append_record_(out, "uv_max", records_.uv_max);
+    out += "},\"wind_direction_5m\":{";
+    const WindDirectionHistogram histogram = wind_direction_histogram_();
+    out += "\"samples\":";
+    append_uint_(out, histogram.samples);
+    out += ",\"coverage_s\":";
+    append_uint_(out, histogram.coverage_s);
+    out += ",\"bins\":[";
+    for (size_t i = 0; i < histogram.bins.size(); i++) {
+      if (i != 0) out += ',';
+      append_uint_(out, histogram.bins[i]);
+    }
+    out += "]},\"samples\":[";
     emit(out);
     out.clear();
 
@@ -322,6 +493,8 @@ class BresserAnalytics {
         append_float_(out, sample.rssi);
         out += ",\"pressure\":";
         append_float_(out, sample.pressure);
+        out += ",\"pressure_relative\":";
+        append_float_(out, sample.pressure_relative);
         out += '}';
         if (out.size() >= 2048) {
           emit(out);
@@ -348,6 +521,8 @@ class BresserAnalytics {
         append_float_(out, sample.rain_sum);
         out += ",\"pressure\":";
         append_float_(out, average_(sample.pressure_sum, sample.pressure_count));
+        out += ",\"pressure_relative\":";
+        append_float_(out, average_(sample.pressure_relative_sum, sample.pressure_relative_count));
         out += ",\"rssi\":";
         append_float_(out, average_(sample.rssi_sum, sample.rssi_count));
         out += ",\"uv\":";
@@ -401,6 +576,43 @@ class BresserAnalytics {
     char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "%.3f", static_cast<double>(value));
     out += buffer;
+  }
+
+  static void append_record_(std::string &out, const char *name, const Extreme &record) {
+    out += '"';
+    out += name;
+    out += "\":{\"value\":";
+    append_float_(out, record.value);
+    out += ",\"time\":";
+    if (valid_epoch_(record.epoch_s)) {
+      append_uint_(out, static_cast<uint64_t>(record.epoch_s) * 1000ULL);
+    } else {
+      out += "null";
+    }
+    out += '}';
+  }
+
+  static void update_extreme_min_(Extreme &record, float value, uint32_t now_ms, uint32_t epoch_s) {
+    if (!std::isfinite(value) || (std::isfinite(record.value) && value >= record.value)) return;
+    record.value = value;
+    record.time_ms = now_ms;
+    record.epoch_s = valid_epoch_(epoch_s) ? epoch_s : 0;
+  }
+
+  static void update_extreme_max_(Extreme &record, float value, uint32_t now_ms, uint32_t epoch_s) {
+    if (!std::isfinite(value) || (std::isfinite(record.value) && value <= record.value)) return;
+    record.value = value;
+    record.time_ms = now_ms;
+    record.epoch_s = valid_epoch_(epoch_s) ? epoch_s : 0;
+  }
+
+  void update_weather_records_(const WeatherSample &sample) {
+    update_extreme_min_(records_.temperature_min, sample.temperature, sample.time_ms, sample.epoch_s);
+    update_extreme_max_(records_.temperature_max, sample.temperature, sample.time_ms, sample.epoch_s);
+    update_extreme_min_(records_.humidity_min, sample.humidity, sample.time_ms, sample.epoch_s);
+    update_extreme_max_(records_.humidity_max, sample.humidity, sample.time_ms, sample.epoch_s);
+    update_extreme_max_(records_.wind_gust_max, sample.wind_gust, sample.time_ms, sample.epoch_s);
+    update_extreme_max_(records_.uv_max, sample.uv, sample.time_ms, sample.epoch_s);
   }
 
   void update_time_(uint32_t now_ms, uint32_t epoch_s) {
@@ -475,9 +687,10 @@ class BresserAnalytics {
     aggregate.sample_count++;
   }
 
-  void add_pressure_aggregate_(const PressureSample &sample) {
+  void add_pressure_aggregate_(const PressureSample &sample, float relative_hpa) {
     AggregateSample &aggregate = aggregate_for_(sample.epoch_s);
     add_sum_(aggregate.pressure_sum, aggregate.pressure_count, sample.hpa);
+    add_sum_(aggregate.pressure_relative_sum, aggregate.pressure_relative_count, relative_hpa);
   }
 
   float process_rain_(float counter, uint32_t now_ms) {
@@ -492,6 +705,7 @@ class BresserAnalytics {
             rain_event_total_ = 0.0f;
           }
           rain_event_total_ += delta;
+          rain_total_since_reset_ += delta;
           last_rain_event_total_ = rain_event_total_;
           last_rain_ms_ = now_ms;
         }
@@ -531,6 +745,33 @@ class BresserAnalytics {
     const uint32_t coverage = static_cast<uint32_t>(now_ms_ - oldest_time);
     if (coverage < minimum_coverage_ms) return NAN;
     return rain_sum * 3600000.0f / coverage;
+  }
+
+  float rain_total_(uint32_t window_ms) const {
+    if (raw_count_ == 0) return NAN;
+    bool have_previous = false;
+    float previous = NAN;
+    bool have_window_sample = false;
+    uint32_t oldest_age = 0;
+    uint32_t newest_age = std::numeric_limits<uint32_t>::max();
+    float rain_sum = 0.0f;
+    for (size_t i = 0; i < raw_count_; i++) {
+      const WeatherSample &sample = raw_at_(i);
+      const float counter = sample.rain;
+      if (std::isfinite(counter)) {
+        const uint32_t age = static_cast<uint32_t>(now_ms_ - sample.time_ms);
+        oldest_age = std::max(oldest_age, age);
+        newest_age = std::min(newest_age, age);
+        if (age < window_ms) {
+          have_window_sample = true;
+          if (have_previous && std::isfinite(previous) && counter >= previous) rain_sum += counter - previous;
+        }
+        previous = counter;
+        have_previous = true;
+      }
+    }
+    if (!have_window_sample || oldest_age < window_ms || newest_age > 2 * NOMINAL_FRAME_MS) return NAN;
+    return rain_sum;
   }
 
   float wind_speed_average_(uint32_t window_ms, uint32_t minimum_coverage_ms) const {
@@ -582,6 +823,30 @@ class BresserAnalytics {
     float direction = std::atan2(sin_sum, cos_sum) * 180.0f / PI;
     if (direction < 0) direction += 360.0f;
     return direction;
+  }
+
+  WindDirectionHistogram wind_direction_histogram_() const {
+    WindDirectionHistogram histogram;
+    uint32_t oldest_time = now_ms_;
+    uint32_t newest_time = now_ms_;
+    for (size_t i = 0; i < raw_count_; i++) {
+      const WeatherSample &sample = raw_at_(i);
+      if (!within_(sample.time_ms, now_ms_, WIND_DIRECTION_WINDOW_MS) ||
+          !std::isfinite(sample.wind_direction)) {
+        continue;
+      }
+      if (histogram.samples == 0) oldest_time = sample.time_ms;
+      newest_time = sample.time_ms;
+      float direction = std::fmod(sample.wind_direction, 360.0f);
+      if (direction < 0) direction += 360.0f;
+      const size_t bin = static_cast<size_t>(std::floor((direction + 11.25f) / 22.5f)) % 16;
+      if (histogram.bins[bin] < std::numeric_limits<uint16_t>::max()) histogram.bins[bin]++;
+      if (histogram.samples < std::numeric_limits<uint16_t>::max()) histogram.samples++;
+    }
+    if (histogram.samples > 1) {
+      histogram.coverage_s = static_cast<uint32_t>(newest_time - oldest_time) / 1000;
+    }
+    return histogram;
   }
 
   void update_wind_lull_(float speed, uint32_t now_ms) {
@@ -688,11 +953,13 @@ class BresserAnalytics {
     if (count > 0) average = static_cast<float>(sum / count);
   }
 
-  bool link_stale_() const {
+  bool link_silent_(uint32_t threshold_ms) const {
     if (!has_started_) return false;
-    if (!has_frame_) return static_cast<uint32_t>(now_ms_ - started_ms_) > LINK_STALE_MS;
-    return static_cast<uint32_t>(now_ms_ - last_frame_ms_) > LINK_STALE_MS;
+    if (!has_frame_) return static_cast<uint32_t>(now_ms_ - started_ms_) > threshold_ms;
+    return static_cast<uint32_t>(now_ms_ - last_frame_ms_) > threshold_ms;
   }
+
+  bool link_stale_() const { return link_silent_(LINK_STALE_MS); }
 
   float pressure_current_() const {
     if (!have_pressure_ || pressure_stale_()) return NAN;
@@ -751,6 +1018,77 @@ class BresserAnalytics {
     return slope * 3.0f;
   }
 
+  static float wind_chill_value_(float temperature, float wind_speed) {
+    if (!std::isfinite(temperature) || !std::isfinite(wind_speed) || temperature > 10.0f) return NAN;
+    const float kmh = wind_speed * 3.6f;
+    if (kmh <= 4.8f) return NAN;
+    const double power = std::pow(static_cast<double>(kmh), 0.16);
+    const double chill = 13.12 + 0.6215 * temperature - 11.37 * power +
+                         0.3965 * temperature * power;
+    return std::isfinite(chill) ? static_cast<float>(chill) : NAN;
+  }
+
+  static float heat_index_value_(float temperature, float humidity) {
+    if (!std::isfinite(temperature) || !std::isfinite(humidity) ||
+        temperature < 27.0f || humidity < 40.0f) {
+      return NAN;
+    }
+    const double fahrenheit = static_cast<double>(temperature) * 9.0 / 5.0 + 32.0;
+    const double r = humidity;
+    double index = 0.5 * (fahrenheit + 61.0 + (fahrenheit - 68.0) * 1.2 + r * 0.094);
+    index = (index + fahrenheit) * 0.5;
+    if (index >= 80.0) {
+      index = -42.379 + 2.04901523 * fahrenheit + 10.14333127 * r -
+              0.22475541 * fahrenheit * r - 0.00683783 * fahrenheit * fahrenheit -
+              0.05481717 * r * r + 0.00122874 * fahrenheit * fahrenheit * r +
+              0.00085282 * fahrenheit * r * r -
+              0.00000199 * fahrenheit * fahrenheit * r * r;
+      if (r > 85.0 && fahrenheit >= 80.0 && fahrenheit <= 87.0) {
+        index += ((r - 85.0) / 10.0) * ((87.0 - fahrenheit) / 5.0);
+      }
+    }
+    const double celsius = (index - 32.0) * 5.0 / 9.0;
+    return std::isfinite(celsius) ? static_cast<float>(celsius) : NAN;
+  }
+
+  static void append_issue_(std::string &issues, const char *name) {
+    if (!issues.empty()) issues += ", ";
+    issues += name;
+  }
+
+  static bool outside_(float value, float minimum, float maximum) {
+    return std::isfinite(value) && (value < minimum || value > maximum);
+  }
+
+  std::string plausibility_issues_() const {
+    std::string issues;
+    if (raw_count_ == 0) return issues;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    const PlausibilityLimits &limits = plausibility_limits_;
+    if (outside_(sample.temperature, limits.temperature_min, limits.temperature_max)) {
+      append_issue_(issues, "temperature");
+    }
+    if (outside_(sample.humidity, limits.humidity_min, limits.humidity_max)) {
+      append_issue_(issues, "humidity");
+    }
+    if (outside_(sample.wind_speed, limits.wind_min, limits.wind_max)) {
+      append_issue_(issues, "wind speed");
+    }
+    if (outside_(sample.wind_gust, limits.wind_min, limits.wind_max)) {
+      append_issue_(issues, "wind gust");
+    }
+    if (outside_(sample.rain, limits.rain_min, limits.rain_max)) {
+      append_issue_(issues, "rain counter");
+    }
+    if (outside_(sample.uv, limits.uv_min, limits.uv_max)) {
+      append_issue_(issues, "UV index");
+    }
+    if (outside_(sample.illuminance, limits.illuminance_min, limits.illuminance_max)) {
+      append_issue_(issues, "illuminance");
+    }
+    return issues;
+  }
+
   void update_storm_watch_() {
     const float tendency = pressure_tendency_();
     if (!std::isfinite(tendency)) {
@@ -797,6 +1135,10 @@ class BresserAnalytics {
   bool have_pressure_{false};
   float last_pressure_hpa_{NAN};
   uint32_t last_pressure_ms_{0};
+  float pressure_offset_{0.0f};
+  Records records_{};
+  PlausibilityLimits plausibility_limits_{};
+  float rain_total_since_reset_{0.0f};
   bool storm_watch_{false};
 };
 

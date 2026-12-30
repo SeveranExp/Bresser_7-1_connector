@@ -171,6 +171,138 @@ void test_pressure_and_storm_watch() {
   expect(!falling.storm_watch(), "stale pressure clears storm watch");
 }
 
+void test_pressure_offset_and_feels_like() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  analytics.set_pressure_offset(7.25f);
+  analytics.process_pressure(1000.0f, 0, epoch);
+  near(analytics.pressure(), 1000.0f, 0.001f, "absolute pressure remains unchanged");
+  near(analytics.pressure_offset(), 7.25f, 0.001f, "configured pressure offset");
+  near(analytics.pressure_relative(), 1007.25f, 0.001f, "relative pressure uses configured offset");
+  analytics.set_pressure_offset(NAN);
+  analytics.set_pressure_offset(100.1f);
+  near(analytics.pressure_offset(), 7.25f, 0.001f, "invalid pressure offsets are rejected");
+
+  FakeReading reading;
+  reading.temperature = 9.0f;
+  reading.humidity = 50.0f;
+  reading.wind_speed = 3.0f;
+  process(analytics, reading, 0, epoch);
+  const double power = std::pow(10.8, 0.16);
+  const float expected_chill = static_cast<float>(13.12 + 0.6215 * 9.0 - 11.37 * power + 0.3965 * 9.0 * power);
+  near(analytics.wind_chill(), expected_chill, 0.001f, "standard metric wind chill");
+  near(analytics.feels_like(), expected_chill, 0.001f, "wind chill drives cold feels-like");
+
+  reading.temperature = 30.0f;
+  reading.humidity = 60.0f;
+  reading.wind_speed = 2.0f;
+  process(analytics, reading, 12, epoch + 12);
+  expect(std::isfinite(analytics.heat_index()), "heat index is available in its valid domain");
+  near(analytics.feels_like(), analytics.heat_index(), 0.001f, "heat index drives warm feels-like");
+  expect(!std::isfinite(analytics.wind_chill()), "wind chill is unavailable above 10 C");
+
+  reading.temperature = 37.777778f;
+  reading.humidity = 55.0f;
+  process(analytics, reading, 18, epoch + 18);
+  near(analytics.heat_index(), 50.91f, 0.02f, "NOAA Rothfusz heat-index regression");
+  reading.temperature = 30.0f;
+  reading.humidity = 90.0f;
+  process(analytics, reading, 24, epoch + 24);
+  near(analytics.heat_index(), 40.77f, 0.02f, "NOAA high-humidity heat-index adjustment");
+
+  reading.temperature = 20.0f;
+  reading.humidity = 50.0f;
+  process(analytics, reading, 30, epoch + 30);
+  near(analytics.feels_like(), 20.0f, 0.001f, "feels-like falls back to actual temperature");
+  expect(!std::isfinite(analytics.heat_index()), "heat index is unavailable in mild conditions");
+}
+
+void test_rain_windows_and_reset_total() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  for (uint32_t i = 0; i <= 60; i++) {
+    FakeReading reading;
+    reading.rain = 100.0f + 0.1f * i;
+    process(analytics, reading, i * 60, epoch + i * 60);
+    if (i == 5) expect(!std::isfinite(analytics.rain_rate_10m()), "ten-minute rate waits for a full window");
+  }
+  near(analytics.rain_rate_10m(), 6.0f, 0.02f, "ten-minute rain rate uses a complete window");
+  near(analytics.rain_total_1h(), 6.0f, 0.02f, "one-hour rain total uses a complete window");
+  near(analytics.rain_total_since_reset(), 6.0f, 0.02f, "rain total accumulates positive deltas");
+  analytics.reset_records();
+  near(analytics.rain_total_since_reset(), 0.0f, 0.001f, "manual record reset clears rain total");
+  FakeReading reading;
+  reading.rain = 106.1f;
+  process(analytics, reading, 3660, epoch + 3660);
+  near(analytics.rain_total_since_reset(), 0.1f, 0.001f, "rain accumulates from the previous counter after reset");
+}
+
+void test_records_and_wind_histogram() {
+  BresserAnalytics analytics;
+  analytics.set_pressure_offset(2.0f);
+  const uint32_t epoch = 1700000000;
+  const float temperatures[] = {10, 12, 11, 13};
+  const float directions[] = {350, 10, 90, 350};
+  for (uint32_t i = 0; i < 4; i++) {
+    FakeReading reading;
+    reading.temperature = temperatures[i];
+    reading.humidity = 40.0f + i * 5.0f;
+    reading.wind_gust = 5.0f + i;
+    reading.wind_direction = directions[i];
+    reading.uv_index = 1.0f + i;
+    process(analytics, reading, i * 12, epoch + i * 12);
+    analytics.process_pressure(1000.0f + i, i * 12 * 1000, epoch + i * 12);
+  }
+  analytics.tick(36000, epoch + 36);
+  const BresserAnalytics::Records records = analytics.records();
+  near(records.temperature_min.value, 10.0f, 0.001f, "minimum temperature record");
+  near(records.temperature_max.value, 13.0f, 0.001f, "maximum temperature record");
+  near(records.humidity_min.value, 40.0f, 0.001f, "minimum humidity record");
+  near(records.humidity_max.value, 55.0f, 0.001f, "maximum humidity record");
+  near(records.wind_gust_max.value, 8.0f, 0.001f, "maximum gust record");
+  near(records.pressure_min.value, 1000.0f, 0.001f, "minimum pressure record");
+  near(records.pressure_max.value, 1003.0f, 0.001f, "maximum pressure record");
+  near(records.uv_max.value, 4.0f, 0.001f, "maximum UV record");
+  expect(records.temperature_max.epoch_s == epoch + 36, "record timestamps use valid SNTP epoch");
+
+  BresserAnalytics::WindDirectionHistogram histogram = analytics.wind_direction_histogram();
+  expect(histogram.samples == 4, "wind histogram sample count");
+  expect(histogram.bins[0] == 3 && histogram.bins[4] == 1, "wind histogram wraps north and bins east");
+  const std::string json = analytics.history_json(false);
+  expect(json.find("\"wind_direction_5m\"") != std::string::npos, "history JSON contains wind histogram");
+  expect(json.find("\"pressure_relative\":1003.500") != std::string::npos, "history JSON contains relative pressure");
+  expect(json.find("\"temperature_max\":{\"value\":13.000") != std::string::npos, "history JSON contains records");
+
+  analytics.tick(400000, epoch + 400);
+  histogram = analytics.wind_direction_histogram();
+  expect(histogram.samples == 0, "old direction samples leave the five-minute histogram");
+  analytics.reset_records();
+  expect(!std::isfinite(analytics.records().temperature_max.value), "manual reset clears extrema");
+}
+
+void test_plausibility_and_offline() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  FakeReading reading;
+  reading.temperature = 61.0f;
+  process(analytics, reading, 0, epoch);
+  expect(analytics.plausibility_warning(), "out-of-range value raises a plausibility flag");
+  expect(analytics.plausibility_issues().find("temperature") != std::string::npos, "plausibility issue names the field");
+  expect(analytics.raw_sample_count() == 1.0f, "plausibility flags never discard measurements");
+  BresserAnalytics::PlausibilityLimits limits;
+  limits.temperature_max = 70.0f;
+  analytics.set_plausibility_limits(limits);
+  expect(!analytics.plausibility_warning(), "configured ranges can be adapted to the exact station model");
+
+  BresserAnalytics link;
+  link.tick(0, epoch);
+  link.tick(45001, epoch + 45);
+  expect(link.link_stale(), "startup link becomes diagnostically stale");
+  expect(!link.link_offline(), "startup link is not yet sustained offline");
+  link.tick(900001, epoch + 900);
+  expect(link.link_offline(), "startup link becomes sustained offline after fifteen minutes");
+}
+
 void test_history_and_capacity() {
   BresserAnalytics analytics;
   const uint32_t epoch = 1700000000 - (1700000000 % 300);
@@ -189,8 +321,9 @@ void test_history_and_capacity() {
   expect(aggregate.find("\"samples\":10") != std::string::npos, "aggregate JSON sample count");
   expect(raw.find("\"resolution\":\"raw\"") != std::string::npos, "raw JSON resolution");
   size_t time_fields = 0;
-  size_t position = 0;
-  while ((position = raw.find("\"time\":", position)) != std::string::npos) {
+  size_t position = raw.find("\"samples\":[");
+  expect(position != std::string::npos, "raw JSON contains a samples array");
+  while (position != std::string::npos && (position = raw.find("\"time\":", position)) != std::string::npos) {
     time_fields++;
     position += 7;
   }
@@ -221,6 +354,10 @@ int main() {
   test_rain_rate_event_and_reset();
   test_link_statistics();
   test_pressure_and_storm_watch();
+  test_pressure_offset_and_feels_like();
+  test_rain_windows_and_reset_total();
+  test_records_and_wind_histogram();
+  test_plausibility_and_offline();
   test_history_and_capacity();
   if (failures != 0) {
     std::cerr << failures << " analytics test(s) failed\n";

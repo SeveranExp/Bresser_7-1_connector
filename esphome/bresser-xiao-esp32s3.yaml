@@ -17,6 +17,18 @@ substitutions:
   friendly_name: Bresser Receiver
   transmitter_id: -1
   pressure_topic: openhab/bresser/pressure
+  plausibility_temperature_min: -40.0
+  plausibility_temperature_max: 60.0
+  plausibility_humidity_min: 1.0
+  plausibility_humidity_max: 99.0
+  plausibility_wind_min: 0.0
+  plausibility_wind_max: 50.0
+  plausibility_rain_min: 0.0
+  plausibility_rain_max: 19999.0
+  plausibility_uv_min: 0.0
+  plausibility_uv_max: 16.0
+  plausibility_illuminance_min: 0.0
+  plausibility_illuminance_max: 200000.0
 
 esphome:
   name: ${name}
@@ -30,6 +42,18 @@ esphome:
       - lambda: |-
           bresser_history_handler.set_analytics(&bresser_analytics);
           bresser_history_handler.register_handler();
+          if (id(pressure_offset).has_state()) {
+            bresser_analytics.set_pressure_offset(id(pressure_offset).state);
+          }
+          BresserAnalytics::PlausibilityLimits limits{
+            ${plausibility_temperature_min}, ${plausibility_temperature_max},
+            ${plausibility_humidity_min}, ${plausibility_humidity_max},
+            ${plausibility_wind_min}, ${plausibility_wind_max},
+            ${plausibility_rain_min}, ${plausibility_rain_max},
+            ${plausibility_uv_min}, ${plausibility_uv_max},
+            ${plausibility_illuminance_min}, ${plausibility_illuminance_max}
+          };
+          bresser_analytics.set_plausibility_limits(limits);
   # Note: no esphome: devices: sub-devices here — that schema gained a required
   # 'relation' option after the component's examples were written, and sub-devices
   # are a Home Assistant cosmetic that openHAB does not use.
@@ -129,6 +153,14 @@ interval:
           id: decoded_link_stale
           state: !lambda |-
             return bresser_analytics.link_stale();
+      - binary_sensor.template.publish:
+          id: decoded_link_offline
+          state: !lambda |-
+            return bresser_analytics.link_offline();
+      - binary_sensor.template.publish:
+          id: measurement_plausibility_warning
+          state: !lambda |-
+            return bresser_analytics.plausibility_warning();
       - binary_sensor.template.publish:
           id: pressure_input_stale
           state: !lambda |-
@@ -258,6 +290,7 @@ sensor:
     rain:
       name: "Rain"
       id: bresser_rain
+      accuracy_decimals: 3
     illuminance:
       name: "Illuminance"
     uv_index:
@@ -282,6 +315,39 @@ sensor:
       const float a = 17.27f, b = 237.7f;  // Magnus formula
       float alpha = (a * t) / (b + t) + log(h / 100.0f);
       return (b * alpha) / (a - alpha);
+
+  - platform: template
+    name: "Wind Chill"
+    id: wind_chill
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.wind_chill();
+
+  - platform: template
+    name: "Heat Index"
+    id: heat_index
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.heat_index();
+
+  - platform: template
+    name: "Feels Like"
+    id: feels_like
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.feels_like();
 
   - platform: template
     name: "Wind Force"
@@ -326,13 +392,49 @@ sensor:
       return bresser_analytics.rain_rate_1h();
 
   - platform: template
+    name: "Rain Rate 10m"
+    id: rain_rate_10m
+    unit_of_measurement: "mm/h"
+    device_class: precipitation_intensity
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_rate_10m();
+
+  - platform: template
+    name: "Rain Total 1h"
+    id: rain_total_1h
+    unit_of_measurement: "mm"
+    device_class: precipitation
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 3
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_total_1h();
+
+  - platform: template
+    name: "Rain Total Since Reset"
+    id: rain_total_since_reset
+    unit_of_measurement: "mm"
+    device_class: precipitation
+    state_class: measurement
+    icon: "mdi:weather-rainy"
+    accuracy_decimals: 3
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.rain_total_since_reset();
+
+  - platform: template
     name: "Rain Event Total"
     id: rain_event_total
     unit_of_measurement: "mm"
     device_class: precipitation
     state_class: measurement
     icon: "mdi:weather-rainy"
-    accuracy_decimals: 1
+    accuracy_decimals: 3
     update_interval: 5s
     lambda: |-
       return bresser_analytics.rain_event_total();
@@ -470,6 +572,18 @@ sensor:
       return bresser_analytics.pressure();
 
   - platform: template
+    name: "Pressure Relative"
+    id: pressure_relative
+    unit_of_measurement: "hPa"
+    device_class: atmospheric_pressure
+    state_class: measurement
+    icon: "mdi:gauge"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.pressure_relative();
+
+  - platform: template
     name: "Pressure Rate"
     id: pressure_rate
     unit_of_measurement: "hPa/h"
@@ -515,6 +629,31 @@ sensor:
     lambda: |-
       return bresser_analytics.aggregate_sample_count();
 
+number:
+  - platform: template
+    name: "Pressure Offset"
+    id: pressure_offset
+    unit_of_measurement: "hPa"
+    icon: "mdi:tune-vertical"
+    min_value: -100.0
+    max_value: 100.0
+    step: 0.1
+    initial_value: 0.0
+    restore_value: true
+    optimistic: true
+    set_action:
+      - lambda: |-
+          bresser_analytics.set_pressure_offset(x);
+
+button:
+  - platform: template
+    name: "Reset Weather Records"
+    id: reset_weather_records
+    icon: "mdi:restart"
+    on_press:
+      - lambda: |-
+          bresser_analytics.reset_records();
+
 binary_sensor:
   - platform: bresser
     model: bresser_7in1
@@ -542,6 +681,18 @@ binary_sensor:
     icon: "mdi:link-variant-off"
 
   - platform: template
+    name: "Decoded Link Offline"
+    id: decoded_link_offline
+    device_class: problem
+    icon: "mdi:link-variant-off"
+
+  - platform: template
+    name: "Measurement Plausibility Warning"
+    id: measurement_plausibility_warning
+    device_class: problem
+    icon: "mdi:alert-circle-outline"
+
+  - platform: template
     name: "Pressure Input Stale"
     id: pressure_input_stale
     device_class: problem
@@ -564,6 +715,15 @@ text_sensor:
     id: last_raw_frame
     icon: "mdi:code-tags"
     entity_category: diagnostic
+
+  - platform: template
+    name: "Plausibility Issues"
+    id: plausibility_issues
+    icon: "mdi:alert-circle-outline"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.plausibility_issues();
 
   - platform: bresser
     model: bresser_7in1
