@@ -11,7 +11,7 @@ already, 📦 prepared but disabled, 💡 idea.
 | Raw frame hex + frame counter + RSSI (sniffing) | S | ✅ | `Last Raw Frame`, `Frames Received`, `Signal` |
 | Online/timeout, last_seen, battery_low, startup | S | ✅ | From the decoder component |
 | `unknown_devices` (neighbor Bresser transmitters) | S | ✅ | Finds other 868 MHz stations in range |
-| Local web page with all entities | S | ✅ | `web_server` port 80 |
+| Custom local weather dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `esphome/web/` assets; SSE + REST fallback; browser-local history |
 | SSD1306 OLED status page | S | 📦 | `esphome/optional/oled-ssd1306.yaml`, planned purchase |
 | More derived values: absolute humidity, heat index, wind chill, frost/mold risk, cardinal wind direction (N/NE/…), rain-per-hour | S | 💡 | Template sensors; mold risk can combine outdoor dew point with indoor BME680 data in openHAB |
 | Frame-rate interference alarm (frames/min drops below threshold) | S | 💡 | openHAB rule on the counter derivative |
@@ -46,7 +46,8 @@ already, 📦 prepared but disabled, 💡 idea.
 
 ## D. Visualization / integration (details in `09`) — route decided in session 5
 
-- ESPHome web page — live values + raw frame hex, zero extra infrastructure. **Chosen.**
+- Custom ESPHome dashboard — live values, weather tools, raw frame hex and browser-local charts,
+  with no external assets or extra infrastructure. **Chosen and implemented (session 8).**
 - openHAB Main UI widgets — labels, gauges, analysis windows and charts via **built-in persistence**.
   **Chosen.** Template: `openhab/mainui-bresser-widget.yaml`.
 - Grafana/InfluxDB — **removed** per user decision (openHAB dashboards + built-in persistence suffice).

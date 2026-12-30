@@ -29,7 +29,8 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
 - **Current:** ESPHome config [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml)
   with the external `bresser` decoder component on ESPHome's official `sx126x` radio. Appears in the
   **ESPHome dashboard**, exposes the **native API** for the openHAB ESPHome binding, and serves a
-  **local web page**. Full rationale: `08-esphome-integration.md`.
+  **custom local weather dashboard** with embedded CSS/JS assets. Full rationale:
+  `08-esphome-integration.md` and `06-local-web-page.md`.
 - **Fallback (session 1):** Arduino sketch using `BresserWeatherSensorReceiver` + MQTT. Kept as a
   plan-B only; not needed if the ESPHome route works.
 
@@ -49,7 +50,16 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   diagnostics; merged config with the optional OLED package also **valid**. BME280 add-on dropped
   (existing BME680 nodes used instead). **Full compile with sniffing diagnostics: SUCCESS** —
   flash 46.3 % (850195 / 1835008 bytes), RAM 31.4 % (107287 / 341760 bytes).
-- **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings.
+- **Session 8 (custom dashboard):** base and OLED-inclusive configs **valid** on ESPHome 2026.12.3;
+  full compile **SUCCESS** with embedded dashboard assets — flash **47.0 % (863007 / 1835008 bytes)**,
+  RAM **31.4 % (107303 / 341760 bytes)**. Generated HTML uses only local `/0.css` and `/0.js`;
+  JavaScript syntax and simulated-SSE browser smoke tests pass.
+- **Session 9 (self-contained decoder):** the unchanged `esphome-bresser` v1.0.0 snapshot is vendored
+  under `esphome/vendor/`; the active YAML uses its local component path without a GitHub clone.
+  Upstream golden tests pass **1556/1556**. GPL-3.0, rtl_433 GPL-2.0-or-later, license texts and
+  attribution are preserved in `THIRD_PARTY_NOTICES.md` and the snapshot.
+- **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings,
+  and dashboard rendering on the physical receiver.
 
 ## Placement & power — recommendation and alternatives
 

@@ -22,7 +22,7 @@ value on the Bresser display / its cloud uploads.
 Protocol facts from [rtl_433 `bresser_6in1.c`](https://github.com/merbanan/rtl_433/blob/master/src/devices/bresser_6in1.c),
 [`bresser_7in1.c`](https://github.com/merbanan/rtl_433/blob/master/src/devices/bresser_7in1.c) and
 [matthias-bs/BresserWeatherSensorReceiver](https://github.com/matthias-bs/BresserWeatherSensorReceiver);
-decoder support from [elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser) (our component).
+decoder support from the vendored [elemakil/esphome-bresser snapshot](../esphome/vendor/esphome-bresser/README.md) (our component; upstream attribution in `THIRD_PARTY_NOTICES.md`).
 
 | Sensor | PN | Measures | RF protocol | Our ESPHome component | rtl_433 / matthias-bs | Bresser base compatibility |
 |---|---|---|---|---|---|---|
