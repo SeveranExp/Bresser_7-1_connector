@@ -11,7 +11,7 @@ already, 📦 prepared but disabled, 💡 idea.
 | Raw frame hex + frame counter + RSSI (sniffing) | S | ✅ | `Last Raw Frame`, `Frames Received`, `Signal` |
 | Online/timeout, last_seen, battery_low, startup | S | ✅ | From the decoder component |
 | `unknown_devices` (neighbor Bresser transmitters) | S | ✅ | Finds other 868 MHz stations in range |
-| Bresser dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `bresser-dashboard.css` / `bresser-dashboard.js`; SSE + REST fallback; browser-local history |
+| Bresser dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `bresser-dashboard.css` / `bresser-dashboard.js`; SSE + REST fallback; browser-local history; five collapsible, drag/keyboard-reorderable sections with origin-scoped layout persistence |
 | SSD1306 OLED status page | S | 📦 | `esphome/optional/oled-ssd1306.yaml`, planned purchase |
 | Rain rate/events, 10 min wind mean/max/circular direction, gust factor and lull | M | ✅ | Host-tested local C++ engine; native ESPHome entities and dashboard cards |
 | Absolute humidity, heat index, wind chill, frost/mold risk | S/M | 💡 | Heat index/frost indicators exist in the dashboard; mold risk can combine outdoor dew point with indoor BME68x data in openHAB |

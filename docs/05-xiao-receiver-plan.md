@@ -69,9 +69,16 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   (1037947 / 1835008 bytes)**, RAM **49.9% (170407 / 341760 bytes)**, with **43%** of the smallest app
   partition free. IRAM reports 100% but linking succeeds. New host/dashboard/mockup/control checks pass;
   decoded embedded CSS/JS matches the repository byte-for-byte and the index uses only local assets.
+- **Session 12 (dynamic dashboard layout):** base and OLED-inclusive configs **valid** on ESPHome
+  2026.12.3; full compile **SUCCESS** on ESP-IDF 6.1.1 — flash **56.7% (1041163 / 1835008 bytes)**,
+  RAM **49.9% (170407 / 341760 bytes)**, with **43%** of the smallest app partition free. IRAM reports
+  100% but linking succeeds. Five collapsible sections support pointer/touch and keyboard reordering;
+  browser-local layout state survives OTA updates on the same origin without flash writes. Static/jsdom,
+  desktop/touch browser, host analytics, and 1556/1556 decoder checks pass. Decoded embedded CSS/JS matches
+  the repository byte-for-byte (19746 / 72391 source bytes), and the index uses only local assets.
 - **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings,
-  MQTT/openHAB calendar rules and persistence, dashboard rendering, and offset/reset controls on the
-  physical receiver.
+  MQTT/openHAB calendar rules and persistence, dashboard rendering, dynamic layout controls, and
+  offset/reset controls on the physical receiver.
 
 ## Placement & power — recommendation and alternatives
 

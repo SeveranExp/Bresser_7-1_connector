@@ -97,6 +97,13 @@
   plausibility flags. Added openHAB calendar/daily-extrema templates and an exact shared-asset HTML
   mockup with zero-network mockup mode. Formula references, model caveats, and persistence requirements
   are recorded in `13`.
+- **Session 12:** made the shared live/mockup dashboard layout dynamic. Five sections now collapse and
+  reorder through pointer/touch dragging or focused-handle arrow keys, with expand/collapse/reset toolbar
+  controls. Versioned order and collapsed state persist in browser `localStorage` under
+  `bresser-weather-dashboard-layout-v1`, surviving OTA updates on an unchanged origin without ESP32 flash
+  writes. Desktop Chromium and mobile touch interaction checks, static/jsdom regressions, both ESPHome
+  config validations, full compilation, and byte-for-byte embedded-asset checks pass; physical on-device
+  rendering and controls remain pending.
 - **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi
   at the spot, base/sensor part numbers, openHAB Rules DSL/persistence validation, physical dashboard
-  controls, and optionally a design for the dedicated DIY node (`11`).
+  rendering and dynamic layout controls, and optionally a design for the dedicated DIY node (`11`).

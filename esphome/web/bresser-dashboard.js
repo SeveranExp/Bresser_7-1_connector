@@ -74,6 +74,14 @@ const WEATHER_ENTITY_IDS = new Set([
   ENTITY.rssi
 ]);
 const STORAGE_KEY = "bresser-weather-dashboard-history-v1";
+const LAYOUT_STORAGE_KEY = "bresser-weather-dashboard-layout-v1";
+const LAYOUT_SECTION_DEFAULTS = Object.freeze([
+  { id: "status", title: "Station status", selector: ".status-strip" },
+  { id: "current", title: "Current conditions", selector: ".metrics-grid" },
+  { id: "analytics", title: "Weather analytics", selector: ".panel-grid" },
+  { id: "trends", title: "Trends", selector: ".charts-section" },
+  { id: "insights", title: "Alerts & diagnostics", selector: ".bottom-grid" }
+]);
 const MAX_POINTS = 720;
 const state = new Map();
 const history = MOCKUP ? [...(window.BRESSER_DASHBOARD_MOCKUP_BROWSER_HISTORY__ || [])] : loadHistory();
@@ -94,6 +102,9 @@ let deviceRecords = {};
 let deviceWindDirection = { samples: 0, coverage_s: 0, bins: Array(16).fill(0) };
 let deviceHistoryError = "";
 let deviceHistoryLoading = false;
+let layoutEditing = false;
+let layoutDrag = null;
+let layoutStorageAvailable = true;
 
 function byId(id) {
   return document.getElementById(id);
@@ -990,6 +1001,281 @@ function bindControls() {
   }
 }
 
+function layoutDefaults() {
+  const collapsed = {};
+  for (const section of LAYOUT_SECTION_DEFAULTS) collapsed[section.id] = false;
+  return {
+    version: 1,
+    order: LAYOUT_SECTION_DEFAULTS.map(section => section.id),
+    collapsed
+  };
+}
+
+function layoutSavedMessage() {
+  if (!layoutStorageAvailable) return "Browser storage unavailable · session only";
+  return MOCKUP
+    ? "Mockup layout saved in this browser"
+    : "Layout saved in this browser · survives firmware updates on this origin";
+}
+
+function readLayoutState() {
+  const fallback = layoutDefaults();
+  let raw;
+  try {
+    raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+  } catch {
+    layoutStorageAvailable = false;
+    return { value: fallback, restored: false };
+  }
+  if (!raw) return { value: fallback, restored: false };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { value: fallback, restored: false };
+  }
+  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.order)) {
+    return { value: fallback, restored: false };
+  }
+  const order = [];
+  for (const id of parsed.order) {
+    if (LAYOUT_SECTION_DEFAULTS.some(section => section.id === id) && !order.includes(id)) order.push(id);
+  }
+  for (const section of LAYOUT_SECTION_DEFAULTS) {
+    if (!order.includes(section.id)) order.push(section.id);
+  }
+  const collapsed = {};
+  for (const section of LAYOUT_SECTION_DEFAULTS) {
+    collapsed[section.id] = Boolean(parsed.collapsed && parsed.collapsed[section.id]);
+  }
+  return { value: { version: 1, order, collapsed }, restored: true };
+}
+
+function writeLayoutState() {
+  const sections = [...document.querySelectorAll("#dashboardSections .dashboard-section")];
+  const collapsed = {};
+  for (const section of sections) collapsed[section.dataset.section] = section.classList.contains("collapsed");
+  const payload = {
+    version: 1,
+    order: sections.map(section => section.dataset.section),
+    collapsed
+  };
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
+    layoutStorageAvailable = true;
+  } catch {
+    layoutStorageAvailable = false;
+  }
+  setText("layoutStatus", layoutSavedMessage());
+}
+
+function dashboardSections() {
+  return [...document.querySelectorAll("#dashboardSections .dashboard-section")];
+}
+
+function setSectionCollapsed(section, collapsed, save = true) {
+  section.classList.toggle("collapsed", collapsed);
+  const content = section.querySelector(".section-content");
+  if (content) content.hidden = collapsed;
+  const button = section.querySelector(".section-collapse");
+  if (button) {
+    button.textContent = collapsed ? "+" : "−";
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${section.dataset.title}`);
+  }
+  if (save) {
+    writeLayoutState();
+    queueRender();
+  }
+}
+
+function applyLayoutState(layout) {
+  const container = byId("dashboardSections");
+  if (!container) return;
+  for (const id of layout.order) {
+    const section = container.querySelector(`[data-section="${id}"]`);
+    if (section) container.appendChild(section);
+  }
+  for (const section of dashboardSections()) {
+    setSectionCollapsed(section, Boolean(layout.collapsed[section.dataset.section]), false);
+  }
+}
+
+function setLayoutEditing(enabled) {
+  if (!enabled && layoutDrag) finishLayoutDrag();
+  layoutEditing = enabled;
+  const root = document.querySelector(".app-shell");
+  if (root) root.classList.toggle("layout-editing", enabled);
+  const edit = byId("layoutEdit");
+  if (edit) {
+    edit.textContent = enabled ? "Done" : "Edit layout";
+    edit.setAttribute("aria-pressed", String(enabled));
+  }
+  for (const section of dashboardSections()) {
+    const handle = section.querySelector(".section-drag-handle");
+    if (handle) {
+      handle.tabIndex = enabled ? 0 : -1;
+      handle.setAttribute("aria-disabled", String(!enabled));
+    }
+  }
+  setText("layoutStatus", enabled
+    ? "Drag a handle, or focus one and use ↑ / ↓ · release to save"
+    : layoutSavedMessage());
+  queueRender();
+}
+
+function moveSection(section, direction) {
+  const sibling = direction < 0 ? section.previousElementSibling : section.nextElementSibling;
+  if (!sibling) return;
+  if (direction < 0) sibling.before(section);
+  else sibling.after(section);
+  const handle = section.querySelector(".section-drag-handle");
+  if (handle) handle.focus({ preventScroll: true });
+  writeLayoutState();
+  setText("layoutStatus", `${section.dataset.title} moved ${direction < 0 ? "up" : "down"} · ${layoutSavedMessage()}`);
+  queueRender();
+}
+
+function finishLayoutDrag() {
+  if (!layoutDrag) return;
+  const drag = layoutDrag;
+  layoutDrag = null;
+  drag.element.classList.remove("dragging");
+  document.body.classList.remove("section-dragging");
+  if (drag.active) {
+    writeLayoutState();
+    queueRender();
+  }
+}
+
+function bindLayoutDrag(handle, section) {
+  handle.addEventListener("pointerdown", event => {
+    if (!layoutEditing || layoutDrag || event.button !== 0) return;
+    event.preventDefault();
+    layoutDrag = {
+      element: section,
+      handle,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false
+    };
+  });
+  document.addEventListener("pointermove", event => {
+    if (!layoutDrag || layoutDrag.handle !== handle || event.pointerId !== layoutDrag.pointerId) return;
+    const drag = layoutDrag;
+    if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return;
+    if (!drag.active) {
+      drag.active = true;
+      drag.element.classList.add("dragging");
+      document.body.classList.add("section-dragging");
+    }
+    event.preventDefault();
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".dashboard-section");
+    if (target && target !== drag.element && target.parentElement === drag.element.parentElement) {
+      const rectangle = target.getBoundingClientRect();
+      if (event.clientY < rectangle.top + rectangle.height / 2) target.before(drag.element);
+      else target.after(drag.element);
+    }
+    if (event.clientY < 70) window.scrollBy(0, -14);
+    else if (event.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+  });
+  document.addEventListener("pointerup", event => {
+    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
+  });
+  document.addEventListener("pointercancel", event => {
+    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
+  });
+  handle.addEventListener("keydown", event => {
+    if (!layoutEditing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    moveSection(section, event.key === "ArrowUp" ? -1 : 1);
+  });
+}
+
+function enhanceLayout() {
+  const root = document.querySelector(".app-shell");
+  const first = root && root.querySelector(".status-strip");
+  if (!root || !first) return;
+  const container = document.createElement("div");
+  container.id = "dashboardSections";
+  container.className = "dashboard-sections";
+  first.before(container);
+  container.insertAdjacentHTML("beforebegin", `
+    <div class="layout-toolbar" role="group" aria-label="Dashboard layout controls">
+      <span class="layout-title">Dashboard layout</span>
+      <button id="layoutEdit" type="button" aria-pressed="false">Edit layout</button>
+      <button id="layoutExpand" type="button">Expand all</button>
+      <button id="layoutCollapse" type="button">Collapse all</button>
+      <button id="layoutReset" type="button">Reset layout</button>
+      <span id="layoutStatus" class="layout-status" aria-live="polite"></span>
+    </div>
+  `);
+
+  for (const definition of LAYOUT_SECTION_DEFAULTS) {
+    const original = root.querySelector(definition.selector);
+    if (!original) continue;
+    const section = document.createElement("section");
+    section.className = "dashboard-section";
+    section.dataset.section = definition.id;
+    section.dataset.title = definition.title;
+    section.innerHTML = `
+      <div class="section-chrome">
+        <button type="button" class="section-drag-handle" aria-disabled="true" tabindex="-1">⠿</button>
+        <span class="section-title"></span>
+        <button type="button" class="section-collapse" aria-expanded="true">−</button>
+      </div>
+      <div class="section-content"></div>
+    `;
+    section.querySelector(".section-title").textContent = definition.title;
+    const handle = section.querySelector(".section-drag-handle");
+    handle.setAttribute("aria-label", `Reorder ${definition.title}. Drag or use the up and down arrow keys.`);
+    handle.title = "Drag to reorder · arrow keys also work";
+    const collapse = section.querySelector(".section-collapse");
+    collapse.setAttribute("aria-label", `Collapse ${definition.title}`);
+    collapse.addEventListener("click", () => {
+      setSectionCollapsed(section, !section.classList.contains("collapsed"));
+    });
+    original.before(section);
+    section.querySelector(".section-content").appendChild(original);
+    container.appendChild(section);
+    bindLayoutDrag(handle, section);
+  }
+
+  byId("layoutEdit").addEventListener("click", () => setLayoutEditing(!layoutEditing));
+  byId("layoutExpand").addEventListener("click", () => {
+    for (const section of dashboardSections()) setSectionCollapsed(section, false, false);
+    writeLayoutState();
+    queueRender();
+  });
+  byId("layoutCollapse").addEventListener("click", () => {
+    for (const section of dashboardSections()) setSectionCollapsed(section, true, false);
+    writeLayoutState();
+    queueRender();
+  });
+  byId("layoutReset").addEventListener("click", () => {
+    if (!window.confirm("Reset section order and collapsed sections to the defaults?")) return;
+    applyLayoutState(layoutDefaults());
+    writeLayoutState();
+    setLayoutEditing(false);
+    queueRender();
+  });
+
+  const initial = readLayoutState();
+  applyLayoutState(initial.value);
+  setLayoutEditing(false);
+  if (!layoutStorageAvailable) setText("layoutStatus", layoutSavedMessage());
+  else if (initial.restored) {
+    setText("layoutStatus", MOCKUP
+      ? "Mockup layout restored from this browser"
+      : "Layout restored from this browser · survives firmware updates on this origin");
+  } else {
+    setText("layoutStatus", MOCKUP
+      ? "Mockup · layout changes save in this browser"
+      : "Default layout · changes save in this browser");
+  }
+}
+
 function bootstrap() {
   const stockApp = document.querySelector("esp-app");
   if (stockApp) stockApp.remove();
@@ -1253,6 +1539,7 @@ function bootstrap() {
   `;
   document.body.appendChild(root);
   document.title = MOCKUP ? "Bresser dashboard · HTML mockup" : "Bresser dashboard · Live";
+  enhanceLayout();
   bindControls();
   if (MOCKUP) {
     receiverUptime = 2 * 86400 + 3 * 3600 + 24 * 60;
