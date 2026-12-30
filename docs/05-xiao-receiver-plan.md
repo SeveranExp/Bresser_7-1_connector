@@ -29,7 +29,7 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
 - **Current:** ESPHome config [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml)
   with the external `bresser` decoder component on ESPHome's official `sx126x` radio. Appears in the
   **ESPHome dashboard**, exposes the **native API** for the openHAB ESPHome binding, and serves a
-  **custom local weather dashboard** with embedded CSS/JS assets. Full rationale:
+  **Bresser weather dashboard** with embedded CSS/JS assets. Full rationale:
   `08-esphome-integration.md` and `06-local-web-page.md`.
 - **Fallback (session 1):** Arduino sketch using `BresserWeatherSensorReceiver` + MQTT. Kept as a
   plan-B only; not needed if the ESPHome route works.
@@ -50,7 +50,7 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   diagnostics; merged config with the optional OLED package also **valid**. BME280 add-on dropped
   (existing BME680 nodes used instead). **Full compile with sniffing diagnostics: SUCCESS** —
   flash 46.3 % (850195 / 1835008 bytes), RAM 31.4 % (107287 / 341760 bytes).
-- **Session 8 (custom dashboard):** base and OLED-inclusive configs **valid** on ESPHome 2026.12.3;
+- **Session 8 (Bresser dashboard):** base and OLED-inclusive configs **valid** on ESPHome 2026.12.3;
   full compile **SUCCESS** with embedded dashboard assets — flash **47.0 % (863007 / 1835008 bytes)**,
   RAM **31.4 % (107303 / 341760 bytes)**. Generated HTML uses only local `/0.css` and `/0.js`;
   JavaScript syntax and simulated-SSE browser smoke tests pass.

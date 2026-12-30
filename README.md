@@ -36,7 +36,7 @@ flowchart LR
   S["🌡️ Bresser 7-in-1 outdoor sensor<br/>3× AA + small solar panel"] -->|"868.3 MHz FSK · every ~12 s"| R["📡 XIAO ESP32-S3 + Wio-SX1262<br/>ESPHome receiver · indoors"]
   R -->|"native API :6053"| O["🏠 openHAB 5.3<br/>ESPHome binding"]
   O -->|"dashboards · alerts · history"| U["📊 Main UI widgets<br/>built-in persistence"]
-  R -->|"HTTP :80"| W["🌐 Custom local dashboard<br/>live values · charts · raw frames"]
+  R -->|"HTTP :80"| W["🌐 Bresser dashboard<br/>live values · charts · raw frames"]
   R -->|"OTA · logs · config"| D["🛠️ ESPHome dashboard"]
 
   classDef sensor fill:#fff3cd,stroke:#e0a800,stroke-width:2px,color:#333;
@@ -64,7 +64,7 @@ ESPHome entities in openHAB — plus derived values and RF diagnostics computed 
 verify reception, inspect the actual Bresser payload, and diagnose RF problems before building
 dashboards or automations.
 
-The port-80 page is a **custom responsive dashboard**, not the stock ESPHome list: live cards, a wind
+The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, a wind
 compass, UV/RSSI gauges, weather indicators, raw diagnostics, and real-data Canvas charts. It uses
 embedded local CSS/JS with SSE updates and REST fallback—no CDN or extra server. Charts retain up to
 720 samples in the current browser; openHAB remains the long-term history and alerting layer.
@@ -80,10 +80,12 @@ Copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
 [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example), and the complete
 [`esphome/web/`](esphome/web/) **and [`esphome/vendor/`](esphome/vendor/)** directories into your
 ESPHome configuration directory, preserving the relative paths. Rename the example to `secrets.yaml`
-and fill in your Wi-Fi/API secrets. The decoder loads locally; no GitHub component fetch is needed.
+and fill in your Wi-Fi/API secrets. The dashboard assets are named `bresser-dashboard.css` and
+`bresser-dashboard.js` so other ESPHome nodes can use different names. The decoder loads locally;
+no GitHub component fetch is needed.
 
 ### 3️⃣ Flash and explore
-Flash through the ESPHome dashboard or USB. Open the custom dashboard on **port 80** and watch
+Flash through the ESPHome dashboard or USB. Open the Bresser dashboard on **port 80** and watch
 **Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
 charts start recording real samples in that browser; use openHAB for long-term history.
 
@@ -122,7 +124,7 @@ Main UI widgets, then adjust the item names in the widget editor.
 | **Indoor, USB-powered receiver** | Avoids battery/voltage changes to the outdoor station and keeps the receiver easy to flash and debug |
 | **ESPHome firmware** | Dashboard management, OTA, local web entities, and a native API that fits the openHAB binding |
 | **Validated decoder reuse** | Uses the unchanged, locally vendored `elemakil/esphome-bresser` snapshot instead of maintaining a new decoder; upstream licenses and attribution are preserved |
-| **Custom ESPHome dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
+| **Bresser dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
 | **Dedicated DIY nodes for expansion** | Additional measurements stay independent of the sealed outdoor station and its power budget |
 
 ## 🙏 Credits

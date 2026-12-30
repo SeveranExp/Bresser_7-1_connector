@@ -1,10 +1,10 @@
-# 09 — Visualization: custom ESPHome dashboard + openHAB Main UI (no Grafana)
+# 09 — Visualization: Bresser dashboard + openHAB Main UI (no Grafana)
 
 Decision (session 5): **no Grafana, no InfluxDB**. openHAB's own dashboards and built-in
-persistence (rrd4j by default) are mature enough. Session 8 added a custom local ESPHome dashboard;
+persistence (rrd4j by default) are mature enough. Session 8 added the Bresser dashboard;
 the two views are complementary:
 
-## 1. Custom ESPHome dashboard (live values, diagnostics, browser-local trends)
+## 1. Bresser dashboard (live values, diagnostics, browser-local trends)
 
 - `web_server` on port 80 serves embedded local CSS/JS from `esphome/web/`; the hosted frontend is
   disabled, so the page works without internet or a second server.

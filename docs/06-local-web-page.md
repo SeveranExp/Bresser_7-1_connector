@@ -1,15 +1,15 @@
-# 06 — Local weather dashboard & own computing
+# 06 — Bresser dashboard & local computing
 
 ## Current implementation: a self-contained ESPHome dashboard
 
-The stock ESPHome frontend is replaced by a custom, responsive weather dashboard served directly
+The stock ESPHome frontend is replaced by the custom, responsive Bresser dashboard served directly
 from the XIAO on **port 80**. It needs no CDN, cloud service, separate web server, or openHAB
 connection to render.
 
 - [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml) sets `web_server`
   version 2 with empty `css_url`/`js_url` values and embeds
-  [`esphome/web/dashboard.css`](../esphome/web/dashboard.css) and
-  [`esphome/web/dashboard.js`](../esphome/web/dashboard.js) using ESPHome's `css_include` and
+  [`esphome/web/bresser-dashboard.css`](../esphome/web/bresser-dashboard.css) and
+  [`esphome/web/bresser-dashboard.js`](../esphome/web/bresser-dashboard.js) using ESPHome's `css_include` and
   `js_include` options. The generated firmware HTML references only `/0.css` and `/0.js`.
 - The JavaScript consumes ESPHome's **`/events` server-sent event stream** for initial states and
   live updates. If the stream is unavailable, it falls back to the documented REST entity endpoints.
@@ -19,8 +19,10 @@ connection to render.
 - **No demo data is generated.** Every displayed measurement comes from an ESPHome entity update.
 
 Copy the complete `esphome/` configuration directory, including **`web/` and `vendor/`**, when
-installing the firmware. The dashboard includes and the local decoder path are relative to the YAML
-file; no GitHub fetch is needed for the vendored decoder.
+installing the firmware. The includes and local decoder path are relative to the YAML file; no
+GitHub fetch is needed for the vendored decoder. The `bresser-dashboard.*` names identify this
+node's assets; another node can use its own CSS/JS pair without overwriting these files. Each
+device serves its includes at `/0.css` and `/0.js`, so the URLs do not need to change.
 
 ## Charts and history
 
@@ -45,7 +47,7 @@ existing BME680 nodes, and notifications.
 - **Dew point** and **Beaufort wind force** are template sensors computed on the receiver, so they are
   available to the dashboard, ESPHome, and openHAB alike.
 - Heat index, cardinal direction, UV category, signal quality, recent frame rate, and browser-local
-  rain delta are presentation-layer calculations in `dashboard.js`; they do not create new native
+  rain delta are presentation-layer calculations in `bresser-dashboard.js`; they do not create new native
   API entities.
 - `Frames Received` and `Last Raw Frame` remain native entities for RF bring-up and openHAB
   diagnostics. The dashboard also exposes them directly.

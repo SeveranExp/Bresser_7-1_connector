@@ -23,7 +23,7 @@
    build compiled for 5.3 (runtime is now Karaf 4.5 / Jetty 12 / Jakarta EE 10, Java 21; see `08`).
    Add the device with its IP, port **6053** and the API encryption key; channels are created
    automatically. Fallback for older openHAB: add ESPHome `mqtt:` and use the MQTT binding.
-8. Open the **custom local dashboard** (`http://<device-ip>/`) and the ESPHome dashboard; verify live
+8. Open the **Bresser dashboard** (`http://<device-ip>/`) and the ESPHome dashboard; verify live
    cards, dew point/Beaufort values, the wind compass, raw-frame diagnostics, and that the charts
    begin recording real samples. Browser history is local to that browser; use openHAB for long-term
    trends.
@@ -68,7 +68,7 @@
 - **Session 7:** user chose a **dedicated DIY node**; the outdoor station remains closed and
   unmodified. The earlier detector evaluation and internal-PCB comparison were removed from the
   repo at the user's request; sensor/solar guidance remains in `11`.
-- **Session 8:** replaced the stock ESPHome frontend with a **custom local weather dashboard**
+- **Session 8:** replaced the stock ESPHome frontend with the **Bresser weather dashboard**
   (`esphome/web/`): live SSE updates with REST fallback, responsive cards, wind compass, UV/RSSI
   gauges, weather indicators, raw diagnostics, and real-data Canvas charts. Charts use browser-local
   history (720 samples maximum); openHAB remains the long-term persistence/alerting layer. Base and

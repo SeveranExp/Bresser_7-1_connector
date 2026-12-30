@@ -65,8 +65,8 @@ web_server:
   version: 2
   css_url: ""
   js_url: ""
-  css_include: web/dashboard.css
-  js_include: web/dashboard.js
+  css_include: web/bresser-dashboard.css
+  js_include: web/bresser-dashboard.js
   local: false
 
 # Wall-clock time for the `last_seen` entity (SNTP; no Home Assistant needed).

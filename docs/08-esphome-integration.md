@@ -17,7 +17,7 @@ it from `esphome/vendor/esphome-bresser/components`, so no GitHub fetch is neede
 
 The vendored snapshot is intentionally unchanged. If custom decoder behaviour is ever needed, make
 that a separately marked modification while retaining the upstream licenses and attribution. Derived
-values and automations remain YAML; the local dashboard uses embedded CSS/JS assets and needs no
+values and automations remain YAML; the Bresser dashboard uses embedded CSS/JS assets and needs no
 decoder fork (see `06-local-web-page.md`).
 
 ## Architecture
@@ -28,7 +28,7 @@ Bresser 7-in-1 sensor ──868.3 MHz FSK (~12 s)──> XIAO ESP32-S3 + Wio-SX1
                                                     ├─ sx126x (official) : radio packet engine
                                                     ├─ bresser (vendored) : digest check + decode
                                                     ├─ native API :6053 ──> openHAB ESPHome binding
-                                                    ├─ web_server :80 ────> custom local dashboard
+                                                    ├─ web_server :80 ────> Bresser dashboard
                                                     └─ dashboard ────────> logs, OTA, config
 ```
 
@@ -114,8 +114,8 @@ configuration).
 
 ## Local dashboard & derived values
 
-- `web_server` on port 80 uses **local embedded assets** (`esphome/web/dashboard.css` and
-  `esphome/web/dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
+- `web_server` on port 80 uses **local embedded assets** (`esphome/web/bresser-dashboard.css` and
+  `esphome/web/bresser-dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
   web server; copy the whole `esphome/` directory so the relative includes resolve.
 - The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
   It provides responsive metric cards, a wind compass, UV/RSSI gauges, rain and weather indicators,
@@ -136,7 +136,7 @@ configuration).
   vectors against the recorded rtl_433 outputs; the snapshot remains byte-for-byte unchanged.
 - **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
   (template text sensor) are published from the radio's `on_packet` trigger — raw 868 MHz traffic
-  visible in openHAB and the local dashboard.
+  visible in openHAB and the Bresser dashboard.
 - One schema issue found and fixed during validation: `esphome: devices:` sub-devices now require a
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes

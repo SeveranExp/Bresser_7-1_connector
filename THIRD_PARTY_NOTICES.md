@@ -54,8 +54,9 @@ decoder are both preserved; neither notice has been removed or rewritten.
 
 ## 3. Other project material
 
-- The dashboard files in [`esphome/web/`](esphome/web/) were created for this project and use no
-  third-party charting library, web font, CDN, or hosted frontend.
+- The Bresser dashboard files [`esphome/web/bresser-dashboard.css`](esphome/web/bresser-dashboard.css)
+  and [`esphome/web/bresser-dashboard.js`](esphome/web/bresser-dashboard.js) were created for this
+  project and use no third-party charting library, web font, CDN, or hosted frontend.
 - ESPHome itself, including its official `sx126x` radio component, remains an external build
   dependency; its source is not vendored or relicensed by this repository.
 - Product names, Bresser documentation, and the station photograph remain attributed to their

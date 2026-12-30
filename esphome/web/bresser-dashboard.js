@@ -816,7 +816,7 @@ function bootstrap() {
     <footer class="footer"><span>ESPHome web server · local CSS/JS · SSE + REST fallback</span><span>Long-term dashboards, persistence and automations: openHAB Main UI</span></footer>
   `;
   document.body.appendChild(root);
-  document.title = "Bresser Weather · Live";
+  document.title = "Bresser dashboard · Live";
   bindControls();
   connectEvents();
   setTimeout(() => {
