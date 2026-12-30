@@ -9,21 +9,25 @@ the two views are complementary:
 - `web_server` on port 80 serves embedded local CSS/JS from `esphome/web/`; the hosted frontend is
   disabled, so the page works without internet or a second server.
 - Live entity updates arrive through **`/events` SSE**, with REST polling as a fallback. The page
-  shows temperature, humidity, dew point, wind speed/gust/direction, Beaufort, rain, UV, illuminance,
-  RSSI, battery/online status, last seen, transmitter ID, frame counter, raw-frame hex, rain
-  rate/events, rolling wind statistics, frame loss/jitter, and pressure/tendency.
-- Weather-focused tools include a wind compass, UV exposure scale, signal-quality meter, heat index
-  in warm conditions, frost/gust/UV indicators, recent frame-rate estimate, and rain-counter delta.
-- Five Canvas charts plot **real samples**: temperature/dew point, wind, humidity, pressure, and rain.
-  Range buttons select 15 minutes, 1 hour, or all available samples.
+  shows temperature, humidity, dew point, Feels Like, wind speed/gust/direction, Beaufort, rain,
+  UV, illuminance, RSSI, battery/online status, last seen, transmitter ID, frame counter, raw-frame
+  hex, rain rates/totals/events, rolling wind statistics, frame loss/jitter/offline timing, records,
+  plausibility flags, and absolute/relative pressure/tendency.
+- Weather-focused tools include a wind compass and five-minute/sixteen-sector wind rose, UV exposure
+  scale, signal-quality meter, valid-domain wind chill/heat index, frost/gust/UV indicators, recent
+  frame-rate estimate, rain-counter delta, timestamped records, and pressure-offset/record controls.
+- Five Canvas trend charts plot **real samples**: temperature/Feels Like/dew point, wind, humidity,
+  absolute/relative pressure, and rain. A separate wind rose uses device history. Range buttons select
+  15 minutes, 1 hour, or all available samples.
 - Browser history uses `localStorage`, capped at **720 samples**. The XIAO separately exposes 720 raw
   samples and 288 five-minute aggregates through `/api/bresser/history`; pressure/rain charts use those
   aggregates. Neither RAM/browser buffer is a long-term multi-user store.
 - Best for bring-up, antenna placement, quick local viewing, and raw RF inspection. Physical
   browser/RF testing on the XIAO is still pending.
 
-See [`06-local-web-page.md`](06-local-web-page.md) and
-[`12-analytics-and-pressure.md`](12-analytics-and-pressure.md) for implementation and setup details.
+See [`06-local-web-page.md`](06-local-web-page.md),
+[`12-analytics-and-pressure.md`](12-analytics-and-pressure.md), and the
+[`exact HTML mockup`](bresser-dashboard-mockup.html) for implementation and setup details.
 
 ## 2. openHAB Main UI widgets (integrated with the rest of the home)
 
@@ -43,16 +47,19 @@ See [`06-local-web-page.md`](06-local-web-page.md) and
 |---|---|---|
 | Temperature | `bresser_temperature` | analyze/chart |
 | Humidity | `bresser_humidity` | analyze/chart |
-| Dew Point (template) | `bresser_dew_point` | computed on the XIAO |
+| Dew Point / Wind Chill / Heat Index / Feels Like | `bresser_dew_point` / `bresser_wind_chill` / `bresser_heat_index` / `bresser_feels_like` | computed on the XIAO within documented formula domains |
 | Wind Speed / Gust | `bresser_wind_speed` / `bresser_wind_gust` | gauges + chart |
 | Wind Force (template) | `bresser_wind_bft` | Beaufort |
 | Wind Direction | `bresser_wind_direction` | degrees; dashboard also shows cardinal direction |
 | Rain | `bresser_rain` | `total_increasing` counter; resets on sensor battery change |
-| Rain Rate 5m / 1h / Event Total | `bresser_rain_rate_5m` / `bresser_rain_rate_1h` / `bresser_rain_event_total` | computed on the XIAO |
-| Wind Average 10m / Gust Max / Direction Average / Gust Factor | `bresser_wind_speed_average_10m` / `bresser_wind_gust_max_10m` / `bresser_wind_direction_average_10m` / `bresser_wind_gust_factor` | rolling/circular calculations |
+| Rain Rate 5m / 1h / 10m | `bresser_rain_rate_5m` / `bresser_rain_rate_1h` / `bresser_rain_rate_10m` | 10m requires a complete window |
+| Rain Total 1h / Since Reset / Event Total | `bresser_rain_total_1h` / `bresser_rain_total_since_reset` / `bresser_rain_event_total` | full-window total, manual-reset total, and event total |
+| Wind Average 10m / Gust Max / Direction Average / Gust Factor | `bresser_wind_speed_average_10m` / `bresser_wind_gust_max_10m` / `bresser_wind_direction_average_10m` / `bresser_wind_gust_factor` | rolling/circular calculations; dashboard also shows the 5 min direction histogram |
 | Estimated Frame Loss / Interval / Jitter | `bresser_frame_loss_percent` / `bresser_frame_interval_average` / `bresser_frame_jitter` | decoded-frame diagnostics |
-| Pressure / Rate / Tendency 3h | `bresser_pressure_input` / `bresser_pressure_rate` / `bresser_pressure_tendency_3h` | selected openHAB source via MQTT |
-| Rain Active / Wind Lull / Link Stale / Pressure Stale / Storm Watch | `bresser_rain_active` / `bresser_wind_lull` / `bresser_decoded_link_stale` / `bresser_pressure_input_stale` / `bresser_storm_watch` | binary analytics/alerts |
+| Pressure / Relative / Offset / Rate / Tendency 3h | `bresser_pressure_input` / `bresser_pressure_relative` / `bresser_pressure_offset` / `bresser_pressure_rate` / `bresser_pressure_tendency_3h` | selected openHAB source via MQTT; restored configurable offset |
+| Rain Active / Wind Lull / Link Stale / Link Offline / Pressure Stale / Storm Watch | `bresser_rain_active` / `bresser_wind_lull` / `bresser_decoded_link_stale` / `bresser_decoded_link_offline` / `bresser_pressure_input_stale` / `bresser_storm_watch` | binary analytics/alerts; openHAB link notifications use 15 min offline |
+| Plausibility Warning / Issues | `bresser_measurement_plausibility_warning` / `bresser_plausibility_issues` | configurable flags; values are not discarded |
+| Calendar rain and daily extrema | `BresserRainDaily` / `BresserRainWeekly` / `BresserRainMonthly` and `Bresser*Daily*` | openHAB rules/timezone/persistence; see `13` |
 | UV Index / Illuminance | `bresser_uv_index` / `bresser_illuminance` | |
 | Signal (RSSI) | `bresser_rssi` | sniffing diagnostic |
 | Frames Received (template) | `bresser_frames_received` | counter since boot; ~5 frames/min per station |

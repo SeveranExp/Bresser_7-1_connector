@@ -4,25 +4,31 @@
 
 The XIAO now computes analytics from validated Bresser 7-in-1 readings while leaving the vendored
 decoder unchanged. Results are ordinary ESPHome entities, so they are available to the Bresser
-dashboard, the native openHAB ESPHome binding, logs, and automations.
+dashboard, the native openHAB ESPHome binding, logs, and automations. Manual-inspired records, full-window
+rain totals, Feels Like, plausibility ranges, and the exact dashboard mockup are documented in
+[`13 — Manual features and mockup`](13-manual-features-and-mockup.md).
 
 | Area | Receiver calculation | Important boundary |
 |---|---|---|
-| Rain | Positive counter deltas over 5 minutes and 1 hour, current/last event total, active event | The 1 h rate waits for 5 minutes of coverage; counter resets never become negative rain; an event clears after 10 dry minutes |
-| Wind | 10 min mean speed, maximum gust, circular mean direction, gust factor, lull | Direction uses `atan2(mean(sin θ), mean(cos θ))`, not an arithmetic angle average; gust factor is maximum gust ÷ mean wind |
+| Rain | Positive counter deltas over 5 minutes, 10 minutes and 1 hour; full-window 10 min rate and past-60-minute total; event and since-reset totals | Full-window values require complete coverage and a counter no older than 24 s; the existing 1 h average rate waits for 5 minutes; counter resets never become negative rain; an event clears after 10 dry minutes |
+| Wind | 10 min mean speed, maximum gust, circular mean direction, gust factor, lull, and 5 min sixteen-sector direction histogram | Direction uses `atan2(mean(sin θ), mean(cos θ))`, not an arithmetic angle average; gust factor is maximum gust ÷ mean wind |
 | RF health | Decoded-frame count, estimated loss, mean interval, interval jitter, rolling RSSI, stale state | Uses decoded 7-in-1 frames and a nominal 12 s cadence over 15 minutes; it is not a raw RF packet-error measurement |
-| Pressure | Latest hPa, least-squares hPa/h slope, estimated 3 h tendency, stale state | Rate needs 30 minutes and 3 samples; tendency needs 2 hours and 4 samples; stale input disables tendency and storm watch |
-| History | 720 raw weather samples and 288 five-minute aggregates in RAM | About 2.4 hours raw at 12 s/frame and 24 hours of aggregates; reboot clears the buffers; no flash writes |
+| Pressure | Latest absolute/relative hPa, restored configurable offset, least-squares hPa/h slope, estimated 3 h tendency, stale state | Rate needs 30 minutes and 3 samples; tendency needs 2 hours and 4 samples; stale input disables tendency and storm watch; offset never blends pressure sources |
+| Records and derived air temperature | Timestamped extrema since boot/manual reset, wind chill, heat index, Feels Like, and configurable plausibility flags | Records and history are RAM-only; only the offset preference is saved when changed; formula domains and model-range caveats are in `13` |
+| History | 720 raw weather samples and 288 five-minute aggregates in RAM, plus records and wind-direction metadata | About 2.4 hours raw at 12 s/frame and 24 hours of aggregates; reboot clears the buffers; no history flash writes |
 
-The binary outputs are `Rain Active`, `Wind Lull`, `Decoded Link Stale`, `Pressure Input Stale`,
-`Pressure Falling Fast`, and `Storm Watch`. They are published every five seconds rather than
-recomputed in ESPHome's every-loop template-binary_sensor callback.
+The binary outputs are `Rain Active`, `Wind Lull`, `Decoded Link Stale`, `Decoded Link Offline`,
+`Measurement Plausibility Warning`, `Pressure Input Stale`, `Pressure Falling Fast`, and `Storm Watch`.
+They are published every five seconds rather than recomputed in ESPHome's every-loop
+template-binary_sensor callback. See `13` for records, rain totals, formulas, and range configuration.
 
 ### Alert thresholds
 
 - **Wind lull:** two consecutive samples at or below 50% of the recent 5 min mean; recovery at 75%
   clears it. A mean below 1 m/s does not trigger the detector.
-- **Decoded link stale:** no accepted 7-in-1 frame for more than 45 seconds.
+- **Decoded link stale:** no accepted 7-in-1 frame for more than 45 seconds; diagnostic only.
+- **Decoded link offline:** no accepted frame for more than 15 minutes; used for openHAB notifications.
+- **Measurement plausibility warning:** any latest field is outside its configurable range; values are flagged, not discarded.
 - **Pressure input stale:** no valid pressure payload for more than 15 minutes.
 - **Pressure falling fast:** estimated 3 h tendency at or below −3 hPa.
 - **Storm watch:** falling-fast pressure plus a 10 min gust of at least 10.8 m/s or a 5 min rain
@@ -53,6 +59,12 @@ the whole tendency window.
 
 **Recommended default:** use one suitable local BME68x item. Switch to OpenWeatherMap only when the
 local source is unavailable. Do not alternate sources during a tendency window.
+
+`Pressure Offset` is a restored −100 to +100 hPa number entity for a manual absolute-to-relative
+reference adjustment. It changes only `Pressure Relative` and newly stored relative samples; it does
+not change the absolute input, regression, tendency, or source selection. Set it against a trusted
+observatory/reference rather than alternating between references. The dashboard and openHAB can edit
+the same native number entity.
 
 ## Transport architecture
 
@@ -136,6 +148,11 @@ middleware, and sends `Cache-Control: no-store`. JSON timestamps are Unix epoch 
 SNTP must be valid for history export. Monotonic `millis()` time still drives the rolling calculations
 before SNTP synchronizes. Missing numeric values are JSON `null`, never invented zeroes.
 
+Responses also carry `pressure_offset`, `rain_total_since_reset`, timestamped `records`, a sixteen-bin
+`wind_direction_5m` histogram, and `pressure_relative` in raw/aggregate samples. Relative samples use
+the offset in effect when stored; older samples are not rewritten. The dashboard's offset and record
+reset controls use ESPHome's normal same-origin number/button POST routes.
+
 The browser retains its existing independent 720-sample history for high-resolution temperature,
 wind, and humidity charts. Pressure and rain charts use the XIAO aggregates. openHAB persistence
 remains the long-term, multi-user history and alerting layer.
@@ -147,23 +164,29 @@ for the new analytics. Item names are generated by your ESPHome binding and may 
 in the widget editor.
 
 [`openhab/bresser-alerts.rules`](../openhab/bresser-alerts.rules) is an adaptable Rules DSL example
-that maintains Main UI alert strings and log messages for storm watch, stale decoded link, stale
-pressure, and heavy rain. It uses hysteresis for heavy rain: ON at 10 mm/h and clear below 5 mm/h.
+that maintains Main UI alert strings and log messages for storm watch, 15-minute decoded-link offline,
+stale pressure, measurement plausibility, and heavy rain. It uses hysteresis for heavy rain: ON at
+10 mm/h and clear below 5 mm/h. [`openhab/bresser-calendar.rules`](../openhab/bresser-calendar.rules)
+adds calendar rain totals and daily extrema; its persistence requirements are in `13`.
 Add your own email/push/notification action if wanted; no notification service is assumed or called
 by the example. These rules have not been run against your openHAB instance.
 
 ## Verification and validation boundary
 
-- Host C++ tests cover circular wind averaging, gust factor and lull, rain rate/event/reset handling,
-  decoded-frame loss/interval jitter/RSSI, pressure regression and staleness, storm watch, JSON output,
-  and bounded buffers. Run `tests/run_analytics_tests.sh`.
-- Dashboard checks cover JavaScript syntax, local IDs/links, SSE, REST fallback, raw-only history
-  suppression, new analytics entities, and simulated XIAO history responses.
+- Host C++ tests cover circular wind averaging and histogram expiry, gust factor and lull, full-window
+  rain totals/rates and resets, decoded-frame loss/interval jitter/RSSI/offline timing, pressure offset/
+  regression/staleness, NOAA formula values, records/timestamps, plausibility flags, storm watch, JSON
+  output, and bounded buffers. Run `tests/run_analytics_tests.sh`.
+- `tests/run_dashboard_tests.sh` covers JavaScript syntax, 54 entity mappings, 105 unique/referenced
+  IDs, mockup entity coverage, local-only assets, and CSS balance. Browser-domain checks cover SSE,
+  REST fallback, raw-only history suppression, analytics, records/wind rose/controls, and zero-network
+  mockup behavior.
 - ESPHome **2026.12.3** base and OLED-inclusive configurations are valid. Final ESP-IDF **6.1.1**
-  compilation succeeds with temporary random secrets outside the repository: **1018207 bytes flash
-  (55.5%)**, **163879 bytes RAM (48.0%)**, and 45% of the smallest app partition free. Generated HTML
-  uses only local assets. Host tests also pass under ASan/UBSan. The vendored decoder remains
+  compilation succeeds with temporary random secrets outside the repository: **1037947 bytes flash
+  (56.6%)**, **170407 bytes RAM (49.9%)**, and 43% of the smallest app partition free. IRAM reports
+  100% but linking succeeds. Generated HTML uses only local assets, and decoded CSS/JS arrays match
+  the repository byte-for-byte. Host tests also pass under ASan/UBSan. The vendored decoder remains
   byte-for-byte unchanged and its 1556 golden vectors pass.
 - **Still requires your hardware:** RF reception, GPIO38/RXEN behavior, MQTT broker authentication and
-  retained delivery, openHAB Rules DSL/item generation, pressure-source behavior, history endpoint on
-  the device, and dashboard rendering on the physical XIAO.
+  retained delivery, openHAB Rules DSL/item generation/persistence, pressure-source behavior, history
+  endpoint and offset/reset controls on the device, and dashboard rendering on the physical XIAO.

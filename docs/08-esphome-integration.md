@@ -122,14 +122,17 @@ configuration).
   `esphome/web/bresser-dashboard.js`) with the hosted frontend URLs disabled. There is no CDN or separate
   web server; copy the whole `esphome/` directory so the relative includes resolve.
 - The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
-  It provides responsive metric cards, a wind compass, UV/RSSI gauges, rain and weather indicators,
-  raw-frame diagnostics, and Canvas trend charts.
+  It provides responsive metric cards, a wind compass and wind rose, UV/RSSI gauges, rain totals,
+  absolute/relative pressure, timestamped records, weather indicators, raw-frame diagnostics, and
+  Canvas trend charts. [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders
+  the same assets with explicitly labeled representative data.
 - Browser charts use up to 720 real samples. Pressure/rain charts also use the XIAO's bounded
   five-minute aggregates from `/api/bresser/history`; **openHAB persistence** remains the long-term store.
-- The YAML computes **dew point** and **Beaufort** and exposes the local C++ analytics as native
-  entities: rain rate/events, rolling wind statistics, RF health, pressure tendency, and alerts.
-  Heat index, cardinal direction, UV category, and signal quality remain dashboard calculations.
-  Details: `06-local-web-page.md`, `09-visualization.md`, and `12-analytics-and-pressure.md`.
+- The YAML computes **dew point**, **Beaufort**, **Wind Chill**, **Heat Index**, and **Feels Like** and
+  exposes the local C++ analytics as native entities: rain rates/totals/events, rolling wind statistics
+  and direction history, RF health/offline timing, pressure offset/tendency, records, plausibility, and
+  alerts. Cardinal direction, UV category, and signal quality remain dashboard calculations.
+  Details: `06-local-web-page.md`, `09-visualization.md`, `12-analytics-and-pressure.md`, and `13`.
 
 ## Verification performed (research sandbox)
 
@@ -145,14 +148,15 @@ configuration).
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
   the shared I²C bus, sniffing diagnostics, local vendored decoder, MQTT pressure input, analytics,
-  history handler, and embedded dashboard assets (flash **55.5 %**, RAM **48.0 %**). Details in `05`
-  (§ Verification). Visualization: Bresser dashboard + openHAB
+  history handler, manual-inspired records/controls, and embedded dashboard assets (flash **56.6 %**,
+  RAM **49.9 %**, 43% of the smallest app partition free). Details in `05` (§ Verification). Visualization: Bresser dashboard + openHAB
   Main UI widget template (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for
   long-term charts — see `09`.
-- Dashboard checks: `node --check` passed; generated HTML contains only local `/0.css` and `/0.js`
-  assets; jsdom tests cover SSE, REST fallback, raw-only history suppression, new analytics entities,
-  and simulated XIAO history. Host analytics tests and ASan/UBSan pass. Physical RF/broker/browser
-  testing remains pending.
+- Dashboard checks: `tests/run_dashboard_tests.sh` passes with 54 entity mappings and 105 unique/
+  referenced IDs; generated HTML contains only local `/0.css` and `/0.js` assets, and decoded embedded
+  CSS/JS matches the repository. jsdom tests cover SSE, REST fallback, raw-only history suppression,
+  analytics, records/wind rose/controls, and zero-network mockup behavior. Host analytics tests and
+  ASan/UBSan pass. Physical RF/broker/browser/control testing remains pending.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 

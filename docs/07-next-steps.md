@@ -24,13 +24,17 @@
    Add the device with its IP, port **6053** and the API encryption key; channels are created
    automatically. MQTT is additionally enabled for the selected pressure input; see step 9 and `12`.
 8. Open the **Bresser dashboard** (`http://<device-ip>/`) and the ESPHome dashboard; verify live
-   cards, dew point/Beaufort values, rain/wind analytics, the wind compass, raw-frame diagnostics,
-   and real browser/XIAO charts. Browser history is local to that browser; XIAO RAM history clears on
-   reboot; use openHAB for long-term trends.
+   cards, Feels Like, full-window rain totals, the wind compass/rose, absolute/relative pressure,
+   timestamped records and reset/offset controls, plausibility flags, raw-frame diagnostics, and real
+   browser/XIAO charts. Browser history is local to that browser; XIAO RAM history clears on reboot;
+   use openHAB for long-term trends. The exact no-network design specimen is
+   `docs/bresser-dashboard-mockup.html`.
 9. Configure one pressure source with `openhab/bresser-pressure.items` and
-   `openhab/bresser-pressure.rules`, then verify MQTT delivery, freshness, and tendency. Use the
-   local BME68x source by default or OpenWeatherMap as the optional fallback; full instructions are
-   in `12-analytics-and-pressure.md`. Enable the prepared OLED package later if desired.
+   `openhab/bresser-pressure.rules`, then verify MQTT delivery, freshness, tendency, and the relative
+   pressure offset. Use the local BME68x source by default or OpenWeatherMap as the optional fallback.
+   Install the calendar items/rules and persistence restore configuration from `13` if you want daily,
+   weekly, and monthly reporting. Full instructions are in `12-analytics-and-pressure.md` and
+   `13-manual-features-and-mockup.md`. Enable the prepared OLED package later if desired.
 
 ## Open questions
 
@@ -86,5 +90,13 @@
   native API remains enabled. Dashboard assets were renamed `bresser-dashboard.css` and
   `bresser-dashboard.js` for multi-node clarity. Experimental storm watch and openHAB rule templates
   are included, with hardware/broker/openHAB validation explicitly pending.
+- **Session 11:** reviewed the supplied 7003200/7803200/7903200 manual without assuming it matches
+  product 7002582. Added configurable absolute/relative pressure offset, full-window 10 min/60 min rain
+  calculations, since-reset totals, timestamped records and reset, a 5 min sixteen-sector wind rose,
+  15 min sustained-offline alerts, valid-domain wind chill/heat index/Feels Like, and non-destructive
+  plausibility flags. Added openHAB calendar/daily-extrema templates and an exact shared-asset HTML
+  mockup with zero-network mockup mode. Formula references, model caveats, and persistence requirements
+  are recorded in `13`.
 - **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi
-  at the spot, base/sensor part numbers, and optionally a design for the dedicated DIY node (`11`).
+  at the spot, base/sensor part numbers, openHAB Rules DSL/persistence validation, physical dashboard
+  controls, and optionally a design for the dedicated DIY node (`11`).

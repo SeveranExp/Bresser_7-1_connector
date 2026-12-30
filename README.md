@@ -61,17 +61,23 @@ ESPHome entities in openHAB — plus derived values and RF diagnostics computed 
 
 | 🌡️ Climate | 💨 Wind | 🌧️ Rain & light | 📶 Radio health |
 |---|---|---|---|
-| Temperature<br/>Humidity<br/>**Dew point** · derived<br/>**Pressure + 3 h tendency** · MQTT input | Average speed + gust<br/>Direction<br/>**10 min mean + circular direction**<br/>**Gust factor + lull** | **Rain rate + event totals**<br/>UV index<br/>Illuminance (lux) | RSSI<br/>**Estimated frame loss + jitter**<br/>Raw frames · battery / online status |
+| Temperature<br/>Humidity<br/>**Dew point · wind chill · heat index · Feels Like**<br/>**Absolute/relative pressure + offset + 3 h tendency** | Average speed + gust<br/>Direction<br/>**10 min mean + circular direction**<br/>**5 min wind rose · gust factor + lull** | **5/10 min rates · 60 min/event/since-reset totals**<br/>**openHAB daily/weekly/monthly totals**<br/>UV index · illuminance (lux) | RSSI<br/>**Estimated frame loss + jitter**<br/>**45 s stale / 15 min offline**<br/>Raw frames · plausibility flags |
 
 **Sniffing is part of the feature set.** The raw-frame and frame-counter entities make it possible to
 verify reception, inspect the actual Bresser payload, and diagnose RF problems before building
 dashboards or automations.
 
-The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, a wind
-compass, UV/RSSI gauges, weather indicators, raw diagnostics, and real-data Canvas charts. It uses
-embedded local CSS/JS with SSE updates and REST fallback—no CDN or extra server. The XIAO also
-computes rain, wind, RF-link, and pressure analytics and keeps bounded raw/five-minute history.
-Browser charts retain 720 samples; openHAB remains the long-term history and alerting layer.
+The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, Feels Like,
+a wind compass and five-minute wind rose, UV/RSSI gauges, full-window rain totals, absolute/relative
+pressure with an offset editor, timestamped records and reset, plausibility/weather indicators, raw
+diagnostics, and real-data Canvas charts. It uses embedded local CSS/JS with SSE updates and REST
+fallback—no CDN or extra server. The XIAO computes rain, wind, RF-link, pressure, and record analytics
+and keeps bounded raw/five-minute history. Browser charts retain 720 samples; openHAB remains the
+long-term history and alerting layer.
+
+**[Open the exact HTML dashboard mockup](docs/bresser-dashboard-mockup.html)** to review the complete
+layout with representative data. It renders the same CSS/JS/DOM as the firmware page, is explicitly
+labeled **Mockup**, makes zero network requests, and never changes device or browser-history data.
 
 ## 🚀 Quick start
 
@@ -92,14 +98,17 @@ no GitHub component fetch is needed.
 ### 3️⃣ Flash and explore
 Flash through the ESPHome dashboard or USB. Open the Bresser dashboard on **port 80** and watch
 **Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
-charts start recording real samples in that browser; use openHAB for long-term history.
+charts start recording real samples in that browser; use openHAB for long-term history. Review the
+layout first with the [exact HTML mockup](docs/bresser-dashboard-mockup.html), then verify the live
+pressure-offset and record-reset controls on your LAN.
 
 ### 4️⃣ Connect openHAB
 Add the device through openHAB's **ESPHome binding** using the native API on **port 6053**. Import
 [`openhab/mainui-bresser-widget.yaml`](openhab/mainui-bresser-widget.yaml) as a starting point for
 Main UI widgets, then adjust the item names in the widget editor. To feed pressure back to the XIAO,
 follow [analytics and pressure setup](docs/12-analytics-and-pressure.md) and select one BME68x or
-OpenWeatherMap source in openHAB.
+OpenWeatherMap source in openHAB. For calendar rain totals and daily extrema, install the templates
+and persistence settings in [manual features and mockup](docs/13-manual-features-and-mockup.md).
 
 📖 **Next:** [full ESPHome walkthrough](docs/08-esphome-integration.md) ·
 [bring-up checklist](docs/07-next-steps.md) · [visualization guide](docs/09-visualization.md)
@@ -110,20 +119,21 @@ OpenWeatherMap source in openHAB.
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
 | Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **55.5% flash (1018207 bytes)**, **48.0% RAM (163879 bytes)** |
-| On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, and simulated dashboard analytics/history checks pass |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **56.6% flash (1037947 bytes)**, **49.9% RAM (170407 bytes)**; 43% of the smallest app partition free |
+| On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/control checks pass |
 | RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
-| openHAB integration | 🟡 **Pending** | Install the 5.3-compatible ESPHome binding and confirm entities on port `6053` |
+| openHAB integration | 🟡 **Pending** | Confirm entities on port `6053`, MQTT delivery, Rules DSL syntax, calendar persistence, and alert behavior |
 | OLED display | ⚪ **Optional** | SSD1306 package is ready but disabled by default |
 
-> **Validation boundary:** configuration and compilation are verified; RF reception and the openHAB
-> binding still need to be tested on your hardware.
+> **Validation boundary:** configuration, compilation, host analytics, and simulated dashboard/control
+> checks are verified; RF reception, MQTT/openHAB rules and persistence, and physical dashboard
+> rendering/controls still need to be tested on your hardware.
 
 ## 🗺️ Documentation
 
 | 🛠️ Build & operate | 📡 Understand the radio link | 📈 Visualize & expand |
 |---|---|---|
-| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md)<br/>[12 — Analytics & pressure](docs/12-analytics-and-pressure.md) |
+| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md)<br/>[12 — Analytics & pressure](docs/12-analytics-and-pressure.md)<br/>[13 — Manual features & exact mockup](docs/13-manual-features-and-mockup.md) |
 
 ## 🧭 Design decisions
 
@@ -133,7 +143,8 @@ OpenWeatherMap source in openHAB.
 | **ESPHome firmware** | Dashboard management, OTA, local web entities, and a native API that fits the openHAB binding |
 | **Validated decoder reuse** | Uses the unchanged, locally vendored `elemakil/esphome-bresser` snapshot instead of maintaining a new decoder; upstream licenses and attribution are preserved |
 | **Bresser dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
-| **On-device analytics + openHAB pressure selector** | Rolling weather/RF calculations and bounded history run on the S3; one consistent BME68x or OpenWeatherMap pressure source arrives over MQTT |
+| **On-device analytics + openHAB pressure selector** | Rolling weather/RF calculations, records and bounded history run on the S3; one consistent BME68x or OpenWeatherMap pressure source arrives over MQTT, with a separate relative-pressure offset |
+| **Exact shared-asset mockup** | The HTML specimen renders the firmware's real CSS/JS/DOM with isolated representative data, so design review does not require flashing or a web server |
 | **Dedicated DIY nodes for expansion** | Additional measurements stay independent of the sealed outdoor station and its power budget |
 
 ## 🙏 Credits
@@ -148,6 +159,10 @@ OpenWeatherMap source in openHAB.
 - **Licenses and full attribution:** [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), including
   the upstream GPL-3.0 text and the separate rtl_433 GPL-2.0 text.
 - ESPHome `sx126x` radio component and `seeed_xiao_esp32s3` board support: [ESPHome](https://esphome.io).
+- Formula references: [NWS wind chill](https://www.weather.gov/safety/cold-wind-chill-chart) and
+  [NOAA/NWS heat-index equation](https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml), used
+  only within the documented domains. Manual feature concepts: user-supplied Bresser documentation;
+  no manual artwork is redistributed.
 - Pin mapping cross-check: [Meshtastic firmware](https://github.com/meshtastic/firmware) `seeed_xiao_s3` variant and the [Seeed Studio wiki](https://wiki.seeedstudio.com/xiao_esp32s3_&_wio_SX1262_kit_for_meshtastic/).
 - openHAB ESPHome binding: [seime/openhab-esphome](https://github.com/seime/openhab-esphome).
 - 📷 Hero image: © **Bresser GmbH** (product 7002582), used for documentation only — replace it with
