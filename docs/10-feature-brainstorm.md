@@ -39,7 +39,7 @@ already, 📦 prepared but disabled, 💡 idea.
 |---|---|---|---|
 | SSD1306 OLED | S | 📦 | Package ready |
 | Additional Bresser sensors: soil moisture (7009972), pool/spa thermometer, extra thermo-hygro channels | M | 💡 | Station supports up to 3 extras; **verify decoder support** (6-in-1 protocol) before buying |
-| Bresser lightning sensor (7009976) | M | 📦 | **User priority (session 6)** — protocol + integration options evaluated in `11` (fork vs second receiver) |
+| DIY dedicated sensor node (own sensor + ESP32, ESPHome native API) | M | 💡 | **Chosen direction (session 7)** — no Bresser station modification; design on request |
 | Second receiver (redundancy / RSSI comparison / different room) | S | 💡 | Same YAML, different name; useful to validate reception through the roof |
 | Battery-powered receiver with own solar | L | 💡 | Only if USB is impossible; XIAO ESP32-S3 has **no battery-sense GPIO** → external divider on an ADC pin; see power arguments in `05` |
 | Larger / adjustable solar panel for the outdoor sensor | M | 💡 | Official 7803210 / 15657 / 9-in-1 vs third-party panel — evaluation in `11` |
