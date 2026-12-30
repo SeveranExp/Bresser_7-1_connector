@@ -90,7 +90,7 @@ Layout preferences are saved separately in the same browser for design review.
 |---|---|---|
 | [1440 × 2271](docs/images/bresser-dashboard-mockup-overview.png) | [1440 × 1471](docs/images/bresser-dashboard-mockup-trends.png) | [1440 × 706](docs/images/bresser-dashboard-mockup-diagnostics.png) |
 
-[Open the full-page rendered capture (1440 × 4448)](docs/images/bresser-dashboard-mockup-full.png).
+[Open the full-page rendered capture (1440 × 4399)](docs/images/bresser-dashboard-mockup-full.png).
 
 ## 🚀 Quick start
 
