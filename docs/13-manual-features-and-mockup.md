@@ -102,6 +102,20 @@ samples and does not alter pressure tendency.
 
 ## Exact HTML dashboard mockup
 
+### Rendered previews
+
+These images were captured from the interactive mockup in headless Chromium at a 1440 px viewport.
+They show representative data, not live sensor readings.
+
+![Rendered Bresser dashboard overview](images/bresser-dashboard-mockup-overview.png)
+
+Review the [current conditions and records](images/bresser-dashboard-mockup-overview.png),
+[trend charts](images/bresser-dashboard-mockup-trends.png),
+[alerts and diagnostics](images/bresser-dashboard-mockup-diagnostics.png), or the
+[complete full-page image](images/bresser-dashboard-mockup-full.png).
+
+### Interactive HTML
+
 Open [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) in a JavaScript-capable
 browser while preserving the repository's directory layout. It loads:
 
@@ -140,5 +154,8 @@ internet.
   DOM IDs, complete mockup entity coverage, local-only mockup assets, and CSS balance.
 - Browser-domain jsdom checks cover SSE, REST fallback, raw-only suppression, previous analytics, new
   records/wind rose/pressure/rain rendering, exact control POST routes, and mockup zero-network behavior.
+- Headless Chromium rendered the mockup without browser errors at 1440 px. The overview, trends,
+  diagnostics, and 1440×3632 full-page captures were visually inspected for clipping, blank canvases,
+  and overlap.
 - Base and OLED-inclusive ESPHome configurations validate. Final firmware size and hardware-validation
   results are recorded in [`README.md`](../README.md) and [`12`](12-analytics-and-pressure.md).

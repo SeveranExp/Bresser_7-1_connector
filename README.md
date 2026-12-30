@@ -79,6 +79,11 @@ long-term history and alerting layer.
 layout with representative data. It renders the same CSS/JS/DOM as the firmware page, is explicitly
 labeled **Mockup**, makes zero network requests, and never changes device or browser-history data.
 
+**Rendered previews:** [overview and records](docs/images/bresser-dashboard-mockup-overview.png) ·
+[trend charts](docs/images/bresser-dashboard-mockup-trends.png) ·
+[alerts and diagnostics](docs/images/bresser-dashboard-mockup-diagnostics.png) ·
+[full page](docs/images/bresser-dashboard-mockup-full.png).
+
 ## 🚀 Quick start
 
 ### 1️⃣ Prepare the receiver
