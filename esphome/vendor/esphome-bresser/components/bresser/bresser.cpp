@@ -138,7 +138,11 @@ void BresserComponent::dump_config() {
 }
 
 #if defined(BRESSER_RADIO_SX126X) || defined(BRESSER_RADIO_SX127X)
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 12, 0)
+void BresserComponent::on_packet(std::span<const uint8_t> packet, float rssi, float snr) {
+#else
 void BresserComponent::on_packet(const std::vector<uint8_t> &packet, float rssi, float snr) {
+#endif
 #ifdef BRESSER_RADIO_SX127X
   // ESPHome's sx127x reports no RSSI in FSK packet mode (it passes 0). Report it as unknown
   // rather than as a real 0 dBm.
@@ -154,7 +158,7 @@ void BresserComponent::on_packet(const std::vector<uint8_t> &packet, float freq_
 }
 #endif
 
-void BresserComponent::handle_packet_(const std::vector<uint8_t> &packet, float rssi) {
+void BresserComponent::handle_packet_(std::span<const uint8_t> packet, float rssi) {
   auto reading = decode(packet.data(), packet.size());
   if (!reading.has_value()) {
     // Normal for noise that happened to match the sync word.

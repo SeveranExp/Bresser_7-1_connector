@@ -1,12 +1,15 @@
 #pragma once
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
+#include "esphome/core/macros.h"   // VERSION_CODE
+#include "esphome/core/version.h"  // ESPHOME_VERSION_CODE
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/text_sensor/text_sensor.h"
@@ -115,8 +118,14 @@ class BresserComponent : public Component
   void set_radio(sx127x::SX127x *radio) { this->sx127x_ = radio; }
 #endif
 #if defined(BRESSER_RADIO_SX126X) || defined(BRESSER_RADIO_SX127X)
-  // SX126x and SX127x listeners share this signature.
+  // SX126x and SX127x listeners share this signature. ESPHome >= 2026.12.0 delivers packets
+  // as std::span and deprecates the vector form (removal planned for 2027.6.0); older
+  // versions only have the vector form (pure virtual there).
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 12, 0)
+  void on_packet(std::span<const uint8_t> packet, float rssi, float snr) override;
+#else
   void on_packet(const std::vector<uint8_t> &packet, float rssi, float snr) override;
+#endif
 #endif
 #ifdef BRESSER_RADIO_CC1101
   void set_radio(cc1101::CC1101Component *radio) { this->cc1101_ = radio; }
@@ -142,7 +151,7 @@ class BresserComponent : public Component
   static constexpr uint32_t UNKNOWN_SET_REPUBLISH_MS = 5 * 1000;  ///< membership changes
   static constexpr size_t HINTED_SLOTS = 16;
 
-  void handle_packet_(const std::vector<uint8_t> &packet, float rssi);
+  void handle_packet_(std::span<const uint8_t> packet, float rssi);
   void note_unknown_(const Reading &r, uint32_t now);
   void expire_unknown_(uint32_t now);
   void publish_unknown_(uint32_t now);
