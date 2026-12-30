@@ -50,6 +50,52 @@ lightning model, switch to variable-length RX, and verify weather frames still d
 reception degrades the weather data, fall back to **B**. I can prepare the fork and a test plan —
 hardware validation is required either way.
 
+## Internal lightning PCB vs standalone node (session 7 design question)
+
+User idea: solder a lightning sensor PCB **inside** the 7-in-1 housing so it broadcasts lightning
+data "through the same RC protocol" — or is a standalone node on an ESP easier?
+
+### Why the internal-PCB idea doesn't work as imagined
+
+- The 7-in-1's MCU (MSP430) runs **proprietary, non-flashable firmware**. Its 25-byte frame has a
+  **fixed layout** (digest, ID, type, channel, wind, rain, temp, RH, light, UV, battery). There is no
+  documented spare field, and we cannot add lightning data to the existing transmission.
+- The only way to "broadcast through the same RC protocol" from inside the housing is therefore a
+  **second, self-contained transmitter** that emulates Bresser frames (e.g. the STYPE-9 lightning
+  format) — which is electrically and mechanically just a standalone node that happens to sit inside
+  the same box.
+- That variant adds real risks without adding capability: **two transmitters sharing one housing**
+  (antenna coupling/desense, mutual interference), a **second draw on the AA/solar power budget**
+  that is already marginal in winter, **re-sealing** of the IP-rated enclosure, and **warranty loss**.
+
+### Comparison
+
+| Aspect | Internal PCB in the 7-in-1 | Standalone node (official detector or DIY + ESP) |
+|---|---|---|
+| Firmware/protocol | Existing MCU not extensible; second transmitter must emulate frames | Official 7009976 already speaks the protocol; DIY node can use ESPHome native API/MQTT directly |
+| RF | Two TX in one housing: coupling/desense, antenna work | One transmitter, clean RF design; can be placed for best reception |
+| Power | Extra load on the sensor's marginal AA/solar budget | Own power (2x AA for 7009976; USB for a DIY ESP node indoors) |
+| Mechanics | Re-sealing, warranty loss, mast work | No opening of the station; mount next to it on the mast or indoors |
+| Base-station display | Only if base supports lightning STYPE and frames are emulated perfectly | Official detector: yes if base is compatible; DIY via ESPHome: openHAB only |
+| Effort/risk | High | Low (official) to medium (DIY AS3935) |
+
+### Recommendation
+
+**Don't open the weather station.** Two clean paths:
+
+1. **Official Bresser 7009976 as a standalone detector** (~€29–45): it natively speaks the exact RC
+   protocol, so a compatible base station can display it *and* our receiver can decode it (options
+   A/B above). Mount it next to the 7-in-1 on the mast — same practical outcome as "internal", without
+   opening anything.
+2. **DIY lightning node**: an **AS3935** lightning-sensor breakout on an ESP32 running ESPHome
+   (I²C), publishing strike distance/energy via the native API to openHAB. Simplest electronics and
+   fully integrated; optionally it could *also* emit Bresser-format frames via an SX1262
+   (`sx126x.send_packet`) if base-station display is desired — advanced, and the AS3935 needs careful
+   placement (man-made RF noise causes false triggers).
+
+If the goal is specifically "the Bresser base shows lightning", path 1 with the official detector is
+the only low-risk way; a DIY internal PCB would have to emulate the protocol bit-perfectly.
+
 ## Accessory sensor evaluation
 
 Protocol facts from [rtl_433 `bresser_6in1.c`](https://github.com/merbanan/rtl_433/blob/master/src/devices/bresser_6in1.c),
