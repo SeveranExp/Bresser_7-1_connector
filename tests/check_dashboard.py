@@ -9,8 +9,9 @@ yaml = (root / "esphome/bresser-xiao-esp32s3.yaml").read_text(encoding="utf-8")
 mockup = (root / "docs/bresser-dashboard-mockup.html").read_text(encoding="utf-8")
 widget = (root / "openhab/mainui-bresser-widget.yaml").read_text(encoding="utf-8")
 
-entity_block = js.split("const ENTITY = Object.freeze({", 1)[1].split("});", 1)[0]
-entities = set(re.findall(r'^\s+\w+: "([^"]+)"', entity_block, re.MULTILINE))
+entity_match = re.search(r'const\s+ENTITY\s*=\s*Object\.freeze\(\{(.*?)\}\);', js, re.DOTALL)
+assert entity_match, "Could not find ENTITY definition in dashboard JS"
+entities = set(re.findall(r'\w+:\s*"([^"]+)"', entity_match.group(1)))
 yaml_names = set(re.findall(r'^\s+name: "([^"]+)"', yaml, re.MULTILINE))
 missing_entities = sorted(entity_id for entity_id in entities if entity_id.split("/", 1)[1] not in yaml_names)
 assert not missing_entities, f"Dashboard entities missing from YAML: {missing_entities}"
@@ -44,8 +45,9 @@ assert css.count("(") == css.count(")"), "Unbalanced CSS parentheses"
 assert 'axis: "right"' in js and "rightUnit" in js, "Dual-axis dashboard charts are missing"
 assert "function pressureTendencyLabel" in js, "Pressure tendency labels are missing"
 
-layout_block = js.split("const LAYOUT_SECTION_DEFAULTS = Object.freeze([", 1)[1].split("]);", 1)[0]
-layout_sections = re.findall(r'\{ id: "([^"]+)"', layout_block)
+layout_match = re.search(r'const\s+LAYOUT_SECTION_DEFAULTS\s*=\s*Object\.freeze\(\[(.*?)\]\);', js, re.DOTALL)
+assert layout_match, "Could not find LAYOUT_SECTION_DEFAULTS definition in dashboard JS"
+layout_sections = re.findall(r'\{\s*id:\s*"([^"]+)"', layout_match.group(1))
 assert layout_sections == ["status", "current", "analytics", "trends", "insights"]
 assert "const LAYOUT_STORAGE_KEY = \"bresser-weather-dashboard-layout-v1\"" in js
 assert "localStorage.getItem(LAYOUT_STORAGE_KEY)" in js
@@ -72,7 +74,9 @@ assert js.index('class="hero-flight-deck"') < js.index('class="status-strip"'), 
 assert "const MAX_POINTS = 720" in js
 assert "Math.min(window.devicePixelRatio || 1, 2)" in js
 assert "sampleMinValue" in js and "sampleMaxValue" in js
-record_frame_block = js.split("function recordFrame(payload) {", 1)[1].split("function scheduleSample()", 1)[0]
+record_frame_match = re.search(r'function\s+recordFrame\s*\([^)]*\)\s*\{(.*?)\n\}', js, re.DOTALL)
+assert record_frame_match, "Could not find recordFrame function in dashboard JS"
+record_frame_block = record_frame_match.group(1)
 assert "if (lastFrameCounter === value) return;" in record_frame_block
 assert "lastFrameCounter = value;" in record_frame_block
 assert "lastFrameAt = now;" in record_frame_block
