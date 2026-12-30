@@ -59,12 +59,10 @@
   openHAB Main UI widgets** (template `openhab/mainui-bresser-widget.yaml`, built-in persistence).
   USB power confirmed. New evaluation `11`: additional Bresser sensors (protocol/decoder support
   matrix) and bigger solar panel options.
-- **Session 6:** user priority = **lightning detector (7009976)**. Protocol analysis done: same
-  frequency/FSK profile and matching sync word as the weather frames, but **10-byte frames** and
-  different digest constants; ESPHome `sx126x` supports **variable-length RX via `payload_length: 0`**
-  (max 255), which could hear both frame types — hardware validation required. Integration options
-  A (component fork) / B (second receiver → MQTT) / C (display only) documented in `11`. Uploaded
-  AWEKAS/PWS-Weather PDFs reviewed: generic cloud-setup guides, no model numbers; PWS guide mentions
-  the WS-Link app (hints at a Wi-Fi base — to confirm via label).
+- **Session 6:** uploaded AWEKAS/PWS-Weather PDFs reviewed: generic cloud-setup guides, no model
+  numbers; PWS guide mentions the WS-Link app (hints at a Wi-Fi base — to confirm via label).
+- **Session 7:** user chose a **dedicated DIY node**; the outdoor station remains closed and
+  unmodified. The earlier detector evaluation and internal-PCB comparison were removed from the
+  repo at the user's request; sensor/solar guidance remains in `11`.
 - **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi
-  at the spot, base/sensor part numbers, and the lightning integration route (A vs B) (`11`).
+  at the spot, base/sensor part numbers, and optionally a design for the dedicated DIY node (`11`).
