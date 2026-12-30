@@ -78,15 +78,37 @@ validated on SX1262 hardware with a real station:
   (git-ignored). Generate the API key with
   `python3 -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"`.
 
-## openHAB integration
+## openHAB integration (openHAB 5.3, released 22 Dec 2026)
 
-- **Preferred:** the **ESPHome native API binding** ([seime/openhab-esphome](https://github.com/seime/openhab-esphome)),
-  which speaks ESPHome's native API. **Requires openHAB 5.1 or newer.** Add the device with its
-  hostname/IP, port **6053** (default) and the API encryption key from `secrets.yaml`; channels are
-  generated automatically from the device configuration. The same `api:` block serves the ESPHome
-  dashboard.
+- **Binding:** the **ESPHome binding from the Community Marketplace**
+  ([seime/openhab-esphome](https://github.com/seime/openhab-esphome)) speaks ESPHome's native API.
+  The [openHAB 5.3 release blog](https://www.openhab.org/blog/2026-12-22-openhab-5-3-release.html)
+  explicitly states this binding is **"ready for openHAB 5.3"**. Add the device with its hostname/IP,
+  port **6053** (default) and the API encryption key from `secrets.yaml`; channels are generated
+  automatically from the device configuration. The same `api:` block serves the ESPHome dashboard.
+- **5.3 upgrade notes that matter here** (from the [official 5.3.0 release notes](https://github.com/openhab/openhab-distro/releases/tag/5.3.0)):
+  the runtime moved to **Apache Karaf 4.5, Jetty 12 and Jakarta EE 10**, and **Java 21** is required.
+  **Marketplace add-ons need a build compiled for 5.3** — so install/update the ESPHome binding from
+  the Marketplace *after* upgrading openHAB, and don't reuse an older manually installed .jar.
 - **Fallback (older openHAB):** add ESPHome's `mqtt:` component to the YAML and use the openHAB MQTT
-  binding, as in the original Arduino-plan. Zigbee2MQTT is not involved in either variant.
+  binding. Zigbee2MQTT is not involved in either variant.
+- **Nice 5.3 extras for later:** voice satellites with ESPHome hardware, follow-up listening, and
+  bring-your-own-LLM (ChatGPT binding/Ollama, MCP add-on) — e.g. a spoken morning weather briefing
+  from our own sensor data.
+
+## Optional add-ons (prepared, not enabled by default)
+
+Shared I²C bus `bus_a` (GPIO5/GPIO6) is already defined in the main YAML. Enable add-ons by
+uncommenting the `packages:` block at the bottom of `esphome/bresser-xiao-esp32s3.yaml`:
+
+- [`esphome/optional/oled-ssd1306.yaml`](../esphome/optional/oled-ssd1306.yaml) — SSD1306 128x64
+  display (address 0x3C) showing temp/RH, dew point + Beaufort, wind/gust, rain/UV.
+  **Planned purchase, not needed now.**
+- Pressure is **not** measured on the XIAO: your existing **BME680 ESPHome nodes** provide it in
+  openHAB (tendency/storm alerts via persistence — see `09-visualization.md`).
+
+The OLED package was validated together with the base config (`esphome config` on the merged
+configuration).
 
 ## Local web page & derived values
 
@@ -97,12 +119,16 @@ validated on SX1262 hardware with a real station:
 
 ## Verification performed (research sandbox)
 
-- `esphome config esphome/bresser-xiao-esp32s3.yaml` on **ESPHome 2026.12.3**: **valid** (external
-  component cloned from GitHub, full schema check of radio, decoder entities and template lambdas).
+- `esphome config` on **ESPHome 2026.12.3**: **valid** for the base config (including the sniffing
+  diagnostics) and for the merged config with the optional OLED package enabled.
+- **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
+  (template text sensor) are published from the radio's `on_packet` trigger — raw 868 MHz traffic
+  visible in openHAB and the local web page.
 - One schema issue found and fixed during validation: `esphome: devices:` sub-devices now require a
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
-- Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — factory/OTA images
-  built (flash 45.5 %, RAM 31.1 %, 55 % of app partition free). Details in `05` (§ Verification).
+- Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
+  the shared I²C bus and the sniffing diagnostics (flash 46.3 %, RAM 31.4 %). Details in `05`
+  (§ Verification). Grafana dashboard JSON validated (15 panels, unique IDs, datasource input).
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 

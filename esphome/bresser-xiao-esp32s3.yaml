@@ -35,6 +35,13 @@ external_components:
 
 logger:
 
+# Counter for the 868 MHz sniffing diagnostics below (frames since boot).
+globals:
+  - id: frame_counter
+    type: int
+    restore_value: false
+    initial_value: "0"
+
 # Native API: used by the openHAB ESPHome binding and the ESPHome dashboard.
 api:
   encryption:
@@ -64,6 +71,14 @@ time:
 # XIAO ESP32-S3 + Wio-SX1262 kit pin mapping (Meshtastic seeed_xiao_s3 variant):
 #   SCK=GPIO7, MISO=GPIO8, MOSI=GPIO9, CS=GPIO41, RST=GPIO42, BUSY=GPIO40,
 #   DIO1=GPIO39, DIO2=GPIO38 (antenna switch), TCXO 1.8 V on DIO3.
+# Shared I2C bus for the optional OLED add-on in esphome/optional/.
+# Harmless when nothing is connected; needed once the display is enabled.
+i2c:
+  id: bus_a
+  sda: GPIO5
+  scl: GPIO6
+  scan: true
+
 spi:
   clk_pin: GPIO7
   miso_pin: GPIO8
@@ -97,13 +112,17 @@ sx126x:
   whitening_enable: false
   rx_start: true
 
-  # Debug: hex dump of every received packet (decoded or not).
+  # Sniffing diagnostics: hex dump of every packet (decoded or not), plus a frame
+  # counter and the last raw frame as entities (visible in openHAB and the web page).
   on_packet:
     then:
       - lambda: |-
           char hex[format_hex_size(64)];
           format_hex_to(hex, x);
           ESP_LOGD("radio", "rx %u bytes rssi=%.1f %s", (unsigned) x.size(), rssi, hex);
+          id(frame_counter) += 1;
+          id(frames_received).publish_state((float) id(frame_counter));
+          id(last_raw_frame).publish_state(std::string(hex));
 
 # NOTE (bring-up): Meshtastic's variant for this kit also defines
 # SX126X_RXEN = GPIO38 (shared net with LORA_DIO2). ESPHome's sx126x component
@@ -127,6 +146,16 @@ bresser:
 
 # --- Entities ---------------------------------------------------------------
 sensor:
+  # Sniffing diagnostic: total 868 MHz frames heard since boot (rate = derivative
+  # in openHAB/Grafana; expected ~5 frames/min from one 7-in-1 station).
+  - platform: template
+    name: "Frames Received"
+    id: frames_received
+    unit_of_measurement: "frames"
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
   - platform: bresser
     model: bresser_7in1
     temperature:
@@ -140,14 +169,17 @@ sensor:
       id: bresser_wind_speed
     wind_gust:
       name: "Wind Gust"
+      id: bresser_wind_gust
     wind_direction:
       name: "Wind Direction"
     rain:
       name: "Rain"
+      id: bresser_rain
     illuminance:
       name: "Illuminance"
     uv_index:
       name: "UV Index"
+      id: bresser_uv_index
     rssi:
       name: "Signal"
 
@@ -197,6 +229,13 @@ binary_sensor:
       name: "Online"
 
 text_sensor:
+  # Sniffing diagnostic: raw hex of the last 868 MHz frame heard (decoded or not).
+  - platform: template
+    name: "Last Raw Frame"
+    id: last_raw_frame
+    icon: "mdi:code-tags"
+    entity_category: diagnostic
+
   - platform: bresser
     model: bresser_7in1
     last_seen:
@@ -206,3 +245,9 @@ text_sensor:
   - platform: bresser
     unknown_devices:
       name: "Unknown Bresser devices"
+
+# Optional add-on (see esphome/optional/) — uncomment to enable:
+# packages:
+#   oled: !include optional/oled-ssd1306.yaml   # SSD1306 display (planned purchase)
+# Note: no dedicated pressure sensor on the XIAO — pressure/tendency comes from the
+# existing BME680 ESPHome nodes via openHAB (see docs/09-visualization.md).

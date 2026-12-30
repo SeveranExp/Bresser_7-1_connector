@@ -45,12 +45,18 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
 - **Full `esphome compile` (session 2):** **SUCCESS** on ESPHome 2026.12.3 / ESP-IDF 6.1.1 —
   `firmware.factory.bin`, `firmware.ota.bin` and `.elf` created; flash 45.5 % (834175 / 1835008
   bytes), RAM 31.1 % (106315 / 341760 bytes), 55 % of the app partition free.
-- **Not yet verified on hardware:** RF reception, GPIO38/RXEN behaviour, TCXO settings.
+- **Session 3/4:** base config re-validated after adding the shared I²C bus, sensor IDs and sniffing
+  diagnostics; merged config with the optional OLED package also **valid**. BME280 add-on dropped
+  (existing BME680 nodes used instead). **Full compile with sniffing diagnostics: SUCCESS** —
+  flash 46.3 % (850195 / 1835008 bytes), RAM 31.4 % (107287 / 341760 bytes).
+- **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings.
 
 ## Placement & power — recommendation and alternatives
 
-**Recommended: indoors, next to the existing base station, USB-powered.**
-- The base station already receives the sensor from that spot, so the XIAO will too.
+**Recommended (confirmed session 3): indoors, directly below the roof-mounted sensor, USB-powered.**
+- The station is on the roof and the XIAO sits inside the home right under it — **no outdoor
+  hardening or special power hardware needed**. Verify reception through the roof at bring-up;
+  868 MHz penetrates buildings well, and the base station's spot is the fallback if it is marginal.
 - Continuous FSK reception + Wi-Fi is roughly a 50–150 mA load — fine on USB, wrong for a small
   battery. Deep-sleep tricks are unreliable because the sensor's ~12 s transmissions have no
   predictable phase; the receiver must listen continuously (or accept missed packets).
@@ -73,9 +79,9 @@ Wi-Fi/BLE, so without Wi-Fi at the mast you would need custom firmware that also
 - **Antenna:** the flexible paper/PCB (IPEX FPC) antenna supplied with the kit is fine indoors.
   Connect it before powering the radio. Keep it away from metal; try orientations. If reception is
   marginal, check the exact carrier frequency (both sensor and module can be off 868.300 MHz).
-- **Screen:** a small **SSD1306 OLED (I²C, GPIO5/GPIO6 on the XIAO)** makes sense **indoors** — live
-  values + RSSI without opening openHAB; ESPHome has native `display` support. ~10–20 mA, can be
-  switched off. Outdoors a display is a bad idea (power, condensation, UV).
+- **Screen:** a small **SSD1306 OLED (I²C, GPIO5/GPIO6)** is a **planned purchase, not needed now** —
+  the ready-to-enable package `esphome/optional/oled-ssd1306.yaml` shows temp/RH, dew point +
+  Beaufort, wind/gust and rain/UV. ~10–20 mA, can be switched off.
 - **Case:** any 3D print is fine indoors (PLA OK). Outdoors use ASA/PC and re-seal properly.
 
 ## Legal / radio

@@ -13,16 +13,19 @@ The "own local web page instead of a bland standard UI" idea needs **no custom d
   - **Wind force (Beaufort)** — from average wind speed.
 - **`bresser: on_reading:` automations** can trigger actions per frame (e.g. a storm log entry when
   gusts exceed a threshold) without any C++.
+- **Optional hardware package** (prepared, disabled by default): `esphome/optional/oled-ssd1306.yaml`
+  (display, planned purchase). Enable via the commented `packages:` block in the main YAML.
+- **Sniffing diagnostics** (new): `Frames Received` counter and `Last Raw Frame` hex text sensor —
+  raw 868 MHz traffic visible in openHAB and the web page.
 
 openHAB remains the primary UI and automation engine; the local page is for stand-alone viewing,
 bring-up diagnostics and quick glances. MQTT can be added in parallel if ever needed.
 
 ## Backlog: additional computing (prioritize during/after bring-up)
 
-- **Pressure tendency → storm warning.** The outdoor sensor has no barometer; adding a cheap
-  **BME280/BMP280** on the XIAO's I²C bus (GPIO5/GPIO6) gives pressure + trend, enabling
-  storm/frost alerts the original base computes internally. ESPHome has native `bmp280`/`bme280`
-  components.
+- **Pressure tendency → storm warning.** No new hardware needed: use the **existing BME680 nodes'**
+  pressure entities in openHAB (persist history, compute 3 h tendency, alert on rapid drops).
+  The outdoor station itself has no barometer.
 - Daily min/max, maximum gust today, rain-event detection (template sensors + `total_increasing`).
 - **Data-quality diagnostics:** packet rate, RSSI trend, missed-frame alert (the component already
   provides `online` with timeout, `rssi`, `last_seen`, `unknown_devices`).

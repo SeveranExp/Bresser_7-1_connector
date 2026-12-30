@@ -17,21 +17,24 @@
    - **Packets but no decoded frames:** radio settings (sync word, CRC/whitening must be off).
 6. Note the **transmitter_id** entity value (sensor ID; changes when the sensor's batteries are
    replaced). If a neighbour's station appears too, add `sensor_id:` to every entity block.
-7. openHAB: install the **ESPHome binding** (requires **openHAB 5.1+**), add the device with its IP,
-   port **6053** and the API encryption key; channels are created automatically. Fallback for older
-   openHAB: add ESPHome `mqtt:` and use the MQTT binding.
+7. openHAB **5.3**: install/update the **ESPHome binding from the Community Marketplace** — use a
+   build compiled for 5.3 (runtime is now Karaf 4.5 / Jetty 12 / Jakarta EE 10, Java 21; see `08`).
+   Add the device with its IP, port **6053** and the API encryption key; channels are created
+   automatically. Fallback for older openHAB: add ESPHome `mqtt:` and use the MQTT binding.
 8. Open the **local web page** (`http://<device-ip>/`) and the ESPHome dashboard; verify dew point
    and Beaufort template sensors produce sane values.
-9. Optional afterwards: SSD1306 OLED on I²C (GPIO5/GPIO6) via ESPHome `display`, BME280 for pressure
-   tendency, alert automations.
+9. Optional afterwards: enable the prepared OLED package (`esphome/optional/oled-ssd1306.yaml`)
+   once the display arrives; alert automations and dashboards (see `09`/`10`). Pressure/tendency
+   comes from your existing BME680 nodes in openHAB — no extra hardware on the XIAO.
 
 ## Open questions
 
-- **openHAB version** — is it ≥ 5.1 (native ESPHome binding) or do we use the MQTT fallback?
+- **Answered:** openHAB **5.3** (native ESPHome binding from the Marketplace, 5.3-ready build);
+  placement = **indoors, directly below the roof-mounted sensor**, USB power, no outdoor hardening;
+  OLED is a **later, optional purchase** (package prepared).
+- Wi-Fi coverage and a USB power outlet in the room directly under the roof sensor?
 - Exact XIAO kit revision; outdoor sensor **part number** from its label (7803200/7803300/7803210…).
-- Wi-Fi coverage at the base station location (receiver placement).
-- Placement confirmation: **indoor USB-powered receiver** (recommended) vs outdoor battery node.
-- Screen: SSD1306 OLED indoors — yes/no? Which derived values/alerts to implement first (`06`)?
+- Which brainstormed features to implement first (see `06` and the session-3 feature brainstorm)?
 
 ## Decision log
 
@@ -45,5 +48,12 @@
   `esphome config` validated on 2026.12.3 (one schema fix: HA sub-devices removed). Pin mapping
   verified against Meshtastic's `seeed_xiao_s3` variant (incl. TCXO 1.8 V and the GPIO38 RXEN caveat).
   README redesigned with diagram, badges and a station photo.
-- **Pending:** hardware bring-up (flash, RF reception, GPIO38/RXEN check), openHAB version check,
-  placement/screen confirmation. Full `esphome compile` succeeded in the meantime (see `05`).
+- **Session 3:** openHAB **5.3** release notes reviewed (Karaf 4.5 / Jetty 12 / Jakarta EE 10,
+  Java 21; Marketplace bindings need 5.3 builds; the ESPHome binding is 5.3-ready). Placement
+  clarified: **indoors directly below the roof sensor** — no outdoor hardening. OLED deferred
+  (optional package prepared).
+- **Session 4:** BME280 add-on removed (user has several BME680 nodes; pressure via openHAB).
+  Focus shifted to the value of 868 MHz sniffing: raw-frame hex + frame-counter entities added,
+  Grafana dashboard + visualization guide (`09`), feature brainstorm (`10`).
+- **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi/
+  power at the spot, visualization route and feature priorities.

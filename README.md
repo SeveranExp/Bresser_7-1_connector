@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/ESPHome-2026.10%2B-1e88e5?style=for-the-badge" alt="ESPHome 2026.10+"/>
   <img src="https://img.shields.io/badge/Radio-SX1262%20%C2%B7%20868.3%20MHz%20FSK-0c5460?style=for-the-badge" alt="SX1262 868.3 MHz FSK"/>
   <img src="https://img.shields.io/badge/Decoder-esphome--bresser%20v1.0.0-6f42c1?style=for-the-badge" alt="Decoder component"/>
-  <img src="https://img.shields.io/badge/openHAB-native%20API%20%3A6053-155724?style=for-the-badge" alt="openHAB native API"/>
+  <img src="https://img.shields.io/badge/openHAB%205.3-native%20API%20%3A6053-155724?style=for-the-badge" alt="openHAB 5.3 native API"/>
   <img src="https://img.shields.io/badge/Board-XIAO%20ESP32--S3%20%2B%20Wio--SX1262-e0a800?style=for-the-badge" alt="Board"/>
 </p>
 
@@ -23,7 +23,7 @@
 
 ```mermaid
 flowchart LR
-  S["🌡️ Bresser 7-in-1 outdoor sensor<br/>3× AA + small solar panel"] -->|"868.3 MHz FSK · every ~12 s"| R["📡 XIAO ESP32-S3 + Wio-SX1262<br/>ESPHome receiver (indoor, USB)"]
+  S["🌡️ Bresser 7-in-1 outdoor sensor<br/>3× AA + small solar panel"] -->|"868.3 MHz FSK · every ~12 s"| R["📡 XIAO ESP32-S3 + Wio-SX1262<br/>ESPHome receiver (indoors, below roof sensor)"]
   R -->|"native API :6053"| O["🏠 openHAB<br/>ESPHome binding"]
   R -->|"HTTP :80"| W["🌐 Local web page<br/>all entities + derived values"]
   R -->|"logs · OTA · config"| D["🛠️ ESPHome dashboard"]
@@ -44,12 +44,14 @@ flowchart LR
 [`esphome-bresser`](https://github.com/elemakil/esphome-bresser) component (digest-checked, validated
 against rtl_433), and published as ordinary ESPHome entities — temperature, humidity, wind
 speed/gust/direction, rain, UV, illuminance, RSSI, battery, online status — plus derived **dew point**
-and **Beaufort** values computed on the device.
+and **Beaufort** values computed on the device. Raw **sniffing diagnostics** — frame counter,
+last raw frame as hex, RSSI — are exposed as entities for RF analysis, and a ready-to-import
+**Grafana dashboard** (`dashboards/`) turns the history into a techy ops-style view.
 
 ## ⚡ Quick start
 
 1. **Hardware:** XIAO ESP32-S3 + Wio-SX1262 **868 MHz** kit, antenna attached, powered by USB
-   **indoors next to the existing base station** (reception is proven there).
+   **indoors, directly below the roof-mounted sensor** (fallback: next to the base station).
 2. **Config:** copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml) and
    [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example) → `secrets.yaml` into your ESPHome
    config directory and fill in the secrets.
@@ -65,9 +67,13 @@ and **Beaufort** values computed on the device.
 - [x] Research: protocol, decoders, teardown information, upgrade options (PR #1, merged)
 - [x] Hardware pin mapping verified (Meshtastic `seeed_xiao_s3` variant + Seeed docs)
 - [x] ESPHome configuration written and **validated** (`esphome config`, ESPHome 2026.12.3)
+- [x] Optional OLED package prepared and config-validated
+- [x] 868 MHz sniffing diagnostics (raw frame hex + frame counter) added
+- [x] Grafana dashboard JSON + visualization guide (`09`) + feature catalog (`10`)
+- [x] openHAB **5.3** release notes reviewed; binding requirements documented
 - [x] Full firmware **compile** (ESPHome 2026.12.3 / ESP-IDF 6.1.1 — factory + OTA images built)
 - [ ] Flash on the real XIAO + RF reception test + openHAB binding setup
-- [ ] Optional: OLED, BME280 pressure tendency, alert automations
+- [ ] Optional: OLED display, alert automations, Grafana dashboards
 
 ## 📚 Documentation
 
@@ -81,12 +87,17 @@ and **Beaufort** values computed on the device.
 | [06-local-web-page.md](docs/06-local-web-page.md) | Local web UI and derived/computed values (current + backlog) |
 | [07-next-steps.md](docs/07-next-steps.md) | Bring-up checklist, open questions, decision log |
 | [08-esphome-integration.md](docs/08-esphome-integration.md) | **Current approach:** ESPHome component, radio settings, openHAB binding |
-| [esphome/](esphome/) | Ready-to-flash YAML + secrets example for the XIAO |
+| [09-visualization.md](docs/09-visualization.md) | Techy dashboards: Grafana/InfluxDB via openHAB persistence + dashboard JSON |
+| [10-feature-brainstorm.md](docs/10-feature-brainstorm.md) | Feature catalog: sniffing value, alerts, automations, voice/LLM |
+| [esphome/](esphome/) | Ready-to-flash YAML + secrets example + optional OLED package |
+| [dashboards/](dashboards/) | Ready-to-import Grafana dashboard (15 panels) |
+| [openhab/](openhab/) | openHAB persistence example (InfluxDB) |
 
 ## 🧭 Key recommendations
 
-- **Indoor, USB-powered receiver** next to the base station — not a battery node soldered to the
-  sensor's AA leads (voltage mismatch, shared solar power budget, warranty; see `05`).
+- **Indoor, USB-powered receiver** directly below the roof-mounted sensor (confirmed) — not a
+  battery node soldered to the sensor's AA leads (voltage mismatch, shared solar power budget,
+  warranty; see `05`).
 - **ESPHome firmware** (session 2 decision) instead of a plain Arduino sketch: dashboard integration,
   native API for openHAB, local web page, YAML-only derived values.
 - **Reuse the validated decoder component** rather than writing a new one; fork/vendor it later only
