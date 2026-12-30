@@ -6,3 +6,4 @@ String BresserStormAlert "Bresser storm alert [%s]" <alert>
 String BresserLinkAlert "Bresser link alert [%s]" <alert>
 String BresserPressureAlert "Bresser pressure alert [%s]" <alert>
 String BresserRainAlert "Bresser rain alert [%s]" <alert>
+String BresserPlausibilityAlert "Bresser measurement plausibility alert [%s]" <alert>

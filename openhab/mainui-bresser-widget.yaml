@@ -42,6 +42,21 @@ slots:
               actionItem: bresser_dew_point
           - component: oh-label-item
             config:
+              item: bresser_feels_like
+              title: "Feels like (valid-domain wind chill / heat index)"
+              icon: "oh:temperature"
+          - component: oh-label-item
+            config:
+              item: bresser_wind_chill
+              title: "Wind chill"
+              icon: "oh:temperature_cold"
+          - component: oh-label-item
+            config:
+              item: bresser_heat_index
+              title: "Heat index"
+              icon: "oh:temperature_hot"
+          - component: oh-label-item
+            config:
               item: bresser_wind_bft
               title: "Wind force (Beaufort)"
               icon: "oh:wind"
@@ -66,8 +81,44 @@ slots:
               actionItem: bresser_rain_rate_5m
           - component: oh-label-item
             config:
+              item: bresser_rain_rate_10m
+              title: "Rain rate (full 10 min window)"
+              icon: "oh:rain"
+              action: analyze
+              actionItem: bresser_rain_rate_10m
+          - component: oh-label-item
+            config:
+              item: bresser_rain_total_1h
+              title: "Rain total (past 60 min)"
+              icon: "oh:rain"
+          - component: oh-label-item
+            config:
+              item: bresser_rain_total_since_reset
+              title: "Rain total since receiver record reset"
+              icon: "oh:rain"
+              action: analyze
+              actionItem: bresser_rain_total_since_reset
+          - component: oh-label-item
+            config:
               item: bresser_rain_event_total
               title: "Rain event total"
+              icon: "oh:rain"
+          - component: oh-label-item
+            config:
+              item: BresserRainDaily
+              title: "Rain today (openHAB calendar)"
+              icon: "oh:rain"
+              action: analyze
+              actionItem: BresserRainDaily
+          - component: oh-label-item
+            config:
+              item: BresserRainWeekly
+              title: "Rain this week (openHAB calendar)"
+              icon: "oh:rain"
+          - component: oh-label-item
+            config:
+              item: BresserRainMonthly
+              title: "Rain this month (openHAB calendar)"
               icon: "oh:rain"
           - component: oh-label-item
             config:
@@ -83,11 +134,48 @@ slots:
               icon: "oh:wind"
           - component: oh-label-item
             config:
+              item: BresserTemperatureDailyMin
+              title: "Temperature daily minimum (openHAB)"
+              icon: "oh:temperature_cold"
+          - component: oh-label-item
+            config:
+              item: BresserTemperatureDailyMax
+              title: "Temperature daily maximum (openHAB)"
+              icon: "oh:temperature_hot"
+          - component: oh-label-item
+            config:
+              item: BresserWindGustDailyMax
+              title: "Wind gust daily maximum (openHAB)"
+              icon: "oh:wind"
+          - component: oh-label-item
+            config:
               item: bresser_pressure_input
               title: "Pressure (selected source)"
               icon: "oh:pressure"
               action: analyze
               actionItem: bresser_pressure_input
+          - component: oh-label-item
+            config:
+              item: bresser_pressure_relative
+              title: "Relative pressure (configurable offset)"
+              icon: "oh:pressure"
+              action: analyze
+              actionItem: bresser_pressure_relative
+          - component: oh-label-item
+            config:
+              item: bresser_pressure_offset
+              title: "Relative-pressure offset"
+              icon: "oh:settings"
+          - component: oh-label-item
+            config:
+              item: BresserPressureDailyMin
+              title: "Pressure daily minimum (openHAB)"
+              icon: "oh:pressure"
+          - component: oh-label-item
+            config:
+              item: BresserPressureDailyMax
+              title: "Pressure daily maximum (openHAB)"
+              icon: "oh:pressure"
           - component: oh-label-item
             config:
               item: bresser_pressure_tendency_3h
@@ -149,6 +237,21 @@ slots:
               icon: "oh:status"
           - component: oh-label-item
             config:
+              item: bresser_decoded_link_offline
+              title: "Decoded link offline for 15 minutes"
+              icon: "oh:status"
+          - component: oh-label-item
+            config:
+              item: bresser_measurement_plausibility_warning
+              title: "Measurement plausibility warning"
+              icon: "oh:alert"
+          - component: oh-label-item
+            config:
+              item: bresser_plausibility_issues
+              title: "Plausibility issue fields"
+              icon: "oh:alert"
+          - component: oh-label-item
+            config:
               item: bresser_pressure_input_stale
               title: "Pressure input stale"
               icon: "oh:status"
@@ -186,7 +289,7 @@ slots:
     - component: oh-chart
       config:
         label: "Pressure & rain rate (last 24 h)"
-        items: "bresser_pressure_input,bresser_rain_rate_5m"
+        items: "bresser_pressure_input,bresser_pressure_relative,bresser_rain_rate_10m"
         period: 24h
         service: rrd4j
         chartType: line
