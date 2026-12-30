@@ -42,6 +42,20 @@ slots:
               actionItem: bresser_dew_point
           - component: oh-label-item
             config:
+              item: bresser_absolute_humidity
+              title: "Absolute humidity (g/m³)"
+              icon: "oh:humidity"
+              action: analyze
+              actionItem: bresser_absolute_humidity
+          - component: oh-label-item
+            config:
+              item: bresser_dew_point_spread
+              title: "Dew-point spread (temperature minus dew point)"
+              icon: "oh:temperature"
+              action: analyze
+              actionItem: bresser_dew_point_spread
+          - component: oh-label-item
+            config:
               item: bresser_feels_like
               title: "Feels like (valid-domain wind chill / heat index)"
               icon: "oh:temperature"
@@ -200,6 +214,11 @@ slots:
               icon: "oh:network"
               action: analyze
               actionItem: bresser_rssi
+          - component: oh-label-item
+            config:
+              item: bresser_transmitter_status
+              title: "Transmitter status (changes since boot)"
+              icon: "oh:status"
           - component: oh-label-item
             config:
               item: bresser_frame_loss_percent

@@ -14,6 +14,8 @@ was imported. Those features were rejected or deferred for the reasons recorded 
 
 | Feature | Implemented behavior |
 |---|---|
+| Moisture metrics | `Dew Point`, `Absolute Humidity` (g/m³), and `Dew Point Spread` (°C) are native entities calculated from the latest temperature/RH sample. Absolute humidity describes the actual moisture content rather than temperature-dependent relative humidity; spread is temperature minus dew point. Invalid inputs produce no derived value, and spread is not a standalone fog forecast. |
+| Transmitter-change status | `Transmitter Status` reports the current numeric ID, changes since boot, and the most recent previous ID. It supports inspection after battery swaps or when another station appears; it does not automatically rebind, persist history, or predict battery life. A fixed `transmitter_id` filter can hide changes before they reach the analytics engine. |
 | Absolute and relative pressure | `Pressure` remains the selected absolute source. `Pressure Relative` adds the restored `Pressure Offset` number entity, adjustable from −100 to +100 hPa in 0.1 hPa steps. The offset is saved only when changed; rolling history remains RAM-only. Pressure rate, tendency, and storm watch continue to use one consistent absolute input series. |
 | Full-window rain calculations | `Rain Rate 10m` and `Rain Total 1h` require samples covering the complete requested window and a rain counter no older than 24 seconds. Boundary frames are not double-counted. The existing responsive 5 min rate and extrapolating 1 h average rate remain separate entities. |
 | Rain since manual reset | `Rain Total Since Reset` accumulates positive counter deltas. Counter resets never create negative rain. Resetting weather records also clears this total without resetting the station's physical rain counter. |
@@ -25,6 +27,14 @@ was imported. Those features were rejected or deferred for the reasons recorded 
 
 ### Formula references and limits
 
+- **Dew point and dew-point spread:** the receiver uses the Magnus approximation with constants
+  `a = 17.27` and `b = 237.7 °C`: `α = aT/(b+T) + ln(RH/100)` and `Td = bα/(a−α)`.
+  `Dew Point Spread` is `T − Td`. It is a moisture/condensation clue, not a deterministic fog forecast.
+- **Absolute humidity:** using the same Magnus saturation approximation, vapor pressure is
+  `e = 6.112 × exp(aT/(b+T)) × RH/100` hPa and absolute humidity is `216.7 × e/(273.15+T)` g/m³.
+  This makes moisture content comparable across different temperatures. Inputs must be finite, RH must
+  be in `(0, 100]`, and temperature must be above −237.7 °C for this implementation's formula domain;
+  other inputs produce no derived value. Plausibility flags remain separate and non-destructive.
 - **Wind chill:** the metric form of the NWS formula is
   `13.12 + 0.6215T − 11.37V^0.16 + 0.3965T·V^0.16`, with temperature in °C and wind in km/h.
   It is evaluated only at **T ≤ 10 °C** and **V > 4.8 km/h**. The
@@ -117,16 +127,17 @@ Mockup mode makes no EventSource, REST, or history requests and does not read or
 changed. Layout preferences are stored separately under the dynamic-layout key. The firmware never sets
 the mockup flag and continues to display real entity data only.
 
-The mockup specifies the complete layout: current metrics, Feels Like, status strip, compass and wind
-rose, UV/rain/pressure panels, offset editor, timestamped records and reset control, five trend charts,
-alerts, diagnostics, raw frames, responsive breakpoints, browser-history control, and the five dynamic
-sections described below.
+The mockup specifies the complete layout: current metrics, Feels Like, absolute humidity and dew-point
+spread, status strip, compass and wind rose, UV/rain/pressure panels, tendency labels, offset editor,
+timestamped records and reset control, seven trend charts—including dual-axis moisture and RF history—
+transmitter-change status, alerts, diagnostics, raw frames, responsive breakpoints, browser-history
+control, and the five dynamic sections described below.
 
 Rendered default-layout captures (all 1440 px wide) are included for visual review:
-[overview](images/bresser-dashboard-mockup-overview.png) (1440 × 2118),
-[trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1150),
+[overview](images/bresser-dashboard-mockup-overview.png) (1440 × 2271),
+[trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1471),
 [diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
-[full page](images/bresser-dashboard-mockup-full.png) (1440 × 3974).
+[full page](images/bresser-dashboard-mockup-full.png) (1440 × 4448).
 
 ![Rendered Bresser dashboard overview](images/bresser-dashboard-mockup-overview.png)
 
@@ -162,12 +173,13 @@ internet.
 - `tests/run_analytics_tests.sh` covers full-window rain boundaries, counter resets, pressure offsets,
   formula values and domains, records/timestamps, histogram wrapping/expiry, plausibility
   non-destruction, link-offline timing, JSON fields, and bounded buffers.
-- `tests/run_dashboard_tests.sh` checks JavaScript syntax, all 54 entity mappings, 111 unique/referenced
+- `tests/run_dashboard_tests.sh` checks JavaScript syntax, all 57 entity mappings, 121 unique/referenced
   DOM IDs, five-section dynamic-layout invariants, complete mockup entity coverage, local-only mockup
   assets, and CSS balance.
 - Browser-domain jsdom checks cover SSE, REST fallback, raw-only suppression, previous analytics, new
   records/wind rose/pressure/rain rendering, exact control POST routes, and mockup zero-network behavior.
   Headless Chromium desktop and mobile-touch checks additionally cover collapse/expand, drag and keyboard
-  reordering, reset, reload persistence, and recovery from malformed saved ordering.
+  reordering, reset, reload persistence, and recovery from malformed saved ordering; focused checks cover
+  moisture values, dual-axis moisture/RF charts, transmitter status and pressure-tendency labels.
 - Base and OLED-inclusive ESPHome configurations validate. Final firmware size and hardware-validation
   results are recorded in [`README.md`](../README.md) and [`12`](12-analytics-and-pressure.md).

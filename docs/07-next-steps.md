@@ -104,6 +104,13 @@
   writes. Desktop Chromium and mobile touch interaction checks, static/jsdom regressions, both ESPHome
   config validations, full compilation, and byte-for-byte embedded-asset checks pass; physical on-device
   rendering and controls remain pending.
+- **Session 13:** added native absolute humidity/dew-point spread and transmitter-change status,
+  dual-axis moisture and RF-history dashboard charts, rising/steady/falling pressure labels, and
+  read-only Main UI labels for the new entities.
+  Existing bounded history is reused; no forecasting, battery prediction, extra sensors or openHAB
+  automation was added. Host tests cover moisture reference values, transmitter changes and 0.1 mm
+  rain quantization/counter reconciliation. Dashboard and firmware verification results are recorded
+  in `README.md` and `05`.
 - **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi
   at the spot, base/sensor part numbers, openHAB Rules DSL/persistence validation, physical dashboard
   rendering and dynamic layout controls, and optionally a design for the dedicated DIY node (`11`).

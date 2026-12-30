@@ -4,6 +4,8 @@ const ENTITY = Object.freeze({
   temperature: "sensor/Temperature",
   humidity: "sensor/Humidity",
   dewPoint: "sensor/Dew Point",
+  absoluteHumidity: "sensor/Absolute Humidity",
+  dewPointSpread: "sensor/Dew Point Spread",
   windChill: "sensor/Wind Chill",
   heatIndex: "sensor/Heat Index",
   feelsLike: "sensor/Feels Like",
@@ -53,6 +55,7 @@ const ENTITY = Object.freeze({
   lastSeen: "text_sensor/Last Seen",
   plausibilityIssues: "text_sensor/Plausibility Issues",
   transmitter: "text_sensor/Transmitter ID",
+  transmitterStatus: "text_sensor/Transmitter Status",
   rawFrame: "text_sensor/Last Raw Frame",
   unknownDevices: "text_sensor/Unknown Bresser devices"
 });
@@ -62,6 +65,8 @@ const WEATHER_ENTITY_IDS = new Set([
   ENTITY.temperature,
   ENTITY.humidity,
   ENTITY.dewPoint,
+  ENTITY.absoluteHumidity,
+  ENTITY.dewPointSpread,
   ENTITY.windChill,
   ENTITY.heatIndex,
   ENTITY.feelsLike,
@@ -83,6 +88,7 @@ const LAYOUT_SECTION_DEFAULTS = Object.freeze([
   { id: "insights", title: "Alerts & diagnostics", selector: ".bottom-grid" }
 ]);
 const MAX_POINTS = 720;
+const PRESSURE_TENDENCY_STEP_HPA = 1.5;
 const state = new Map();
 const history = MOCKUP ? [...(window.BRESSER_DASHBOARD_MOCKUP_BROWSER_HISTORY__ || [])] : loadHistory();
 const frameEvents = [];
@@ -259,6 +265,8 @@ function sampleHistory() {
     temperature: numberFor("temperature"),
     humidity: numberFor("humidity"),
     dewPoint: numberFor("dewPoint"),
+    absoluteHumidity: numberFor("absoluteHumidity"),
+    dewPointSpread: numberFor("dewPointSpread"),
     windChill: numberFor("windChill"),
     heatIndex: numberFor("heatIndex"),
     feelsLike: numberFor("feelsLike"),
@@ -385,6 +393,13 @@ function uvCategory(value) {
   return "Extreme";
 }
 
+function pressureTendencyLabel(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value >= PRESSURE_TENDENCY_STEP_HPA) return "Rising";
+  if (value <= -PRESSURE_TENDENCY_STEP_HPA) return "Falling";
+  return "Steady";
+}
+
 function signalQuality(value) {
   if (!Number.isFinite(value)) return "—";
   if (value >= -55) return "Excellent";
@@ -400,6 +415,13 @@ function lightLevel(value) {
   if (value < 1000) return "Dim / indoor light";
   if (value < 10000) return "Daylight";
   return "Bright daylight";
+}
+
+function dewPointSpreadLabel(value) {
+  if (!Number.isFinite(value)) return "Waiting for moisture data";
+  if (value <= 2) return "Low spread · condensation possible";
+  if (value <= 5) return "Moderate moisture margin";
+  return "Larger moisture margin";
 }
 
 function frameRate() {
@@ -453,6 +475,8 @@ function render() {
   const temperature = numberFor("temperature");
   const humidity = numberFor("humidity");
   const dewPoint = numberFor("dewPoint");
+  const absoluteHumidity = numberFor("absoluteHumidity");
+  const dewPointSpread = numberFor("dewPointSpread");
   const windSpeed = numberFor("windSpeed");
   const windGust = numberFor("windGust");
   const windDirection = numberFor("windDirection");
@@ -503,6 +527,11 @@ function render() {
   setText("humidityUnit", unitFor("humidity", "%"));
   setText("dewPointValue", formatNumber(dewPoint, 1));
   setText("dewPointUnit", unitFor("dewPoint", "°C"));
+  setText("absoluteHumidityValue", formatNumber(absoluteHumidity, 2));
+  setText("absoluteHumidityUnit", unitFor("absoluteHumidity", "g/m³"));
+  setText("dewPointSpreadValue", formatNumber(dewPointSpread, 1));
+  setText("dewPointSpreadUnit", unitFor("dewPointSpread", "°C"));
+  setText("dewPointSpreadFoot", dewPointSpreadLabel(dewPointSpread));
   setText("windSpeedValue", formatNumber(windSpeed, 1));
   setText("windSpeedUnit", unitFor("windSpeed", "m/s"));
   setText("windSpeedFoot", Number.isFinite(windForce) ? `Beaufort ${formatNumber(windForce, 0)}` : "Average wind");
@@ -543,12 +572,20 @@ function render() {
   if (pressureOffsetInput && document.activeElement !== pressureOffsetInput && Number.isFinite(pressureOffset)) {
     pressureOffsetInput.value = pressureOffset.toFixed(1);
   }
-  setText("pressureTrendFoot", Number.isFinite(pressureTendency) ? `3 h tendency ${formatSigned(pressureTendency, 1)} hPa` : "3 h tendency needs fresh pressure history");
+  const tendencyLabel = pressureTendencyLabel(pressureTendency);
+  setText("pressureTrendFoot", Number.isFinite(pressureTendency) ? `${tendencyLabel} · 3 h tendency ${formatSigned(pressureTendency, 1)} hPa` : "3 h tendency needs fresh pressure history");
   setText("pressurePanelTendency", Number.isFinite(pressureTendency)
-    ? `${formatSigned(pressureTendency, 1)} hPa over 3 h · ${formatSigned(pressureRate, 2)} hPa/h`
+    ? `${tendencyLabel} · ${formatSigned(pressureTendency, 1)} hPa over 3 h · ${formatSigned(pressureRate, 2)} hPa/h`
     : "Waiting for at least two hours of fresh MQTT pressure samples");
   const pressureBar = byId("pressureTrendBar");
-  if (pressureBar) pressureBar.style.width = Number.isFinite(pressureTendency) ? `${Math.max(0, Math.min(100, (pressureTendency + 6) / 12 * 100))}%` : "0%";
+  if (pressureBar) {
+    pressureBar.style.width = Number.isFinite(pressureTendency) ? `${Math.max(0, Math.min(100, (pressureTendency + 6) / 12 * 100))}%` : "0%";
+    pressureBar.style.background = !Number.isFinite(pressureTendency) ? "" : pressureTendency <= -PRESSURE_TENDENCY_STEP_HPA
+      ? "linear-gradient(90deg, var(--orange), var(--amber))"
+      : pressureTendency >= PRESSURE_TENDENCY_STEP_HPA
+        ? "linear-gradient(90deg, var(--blue), var(--cyan))"
+        : "linear-gradient(90deg, var(--faint), var(--muted))";
+  }
 
   const signalPercent = Number.isFinite(rssi) ? Math.max(0, Math.min(100, (rssi + 100) / 60 * 100)) : 0;
   const signalBar = byId("signalBar");
@@ -568,8 +605,10 @@ function render() {
   setText("climateNow", `${formatNumber(temperature, 1)} / ${formatNumber(feelsLike, 1)} / ${formatNumber(dewPoint, 1)} °C`);
   setText("windNow", `${formatNumber(windSpeed, 1)} / ${formatNumber(windGust, 1)} m/s`);
   setText("humidityNow", `${formatNumber(humidity, 0)} %`);
-  setText("pressureNow", `${formatNumber(pressureRelative, 1)} hPa REL · ${formatSigned(pressureTendency, 1)} / 3 h`);
+  setText("pressureNow", `${formatNumber(pressureRelative, 1)} hPa REL · ${tendencyLabel} ${formatSigned(pressureTendency, 1)} / 3 h`);
   setText("rainHistoryNow", `${formatNumber(rainRate, 2)} mm/h · event ${formatNumber(rainEvent, 3)} mm`);
+  setText("moistureNow", `${formatNumber(absoluteHumidity, 2)} g/m³ · spread ${formatNumber(dewPointSpread, 1)} °C`);
+  setText("rfNow", `${formatNumber(rssi, 0)} dBm · ${formatNumber(frameLoss, 1)}% loss`);
   setText("deviceHistoryStatus", deviceHistoryError
     ? `XIAO history unavailable: ${deviceHistoryError}`
     : `${deviceHistory.length} five-minute aggregates stored on the XIAO`);
@@ -588,6 +627,10 @@ function render() {
   drawChart(byId("humidityChart"), [
     { key: "humidity", color: "#72e0b1" }
   ], { unit: "%", empty: "Waiting for humidity samples" });
+  drawChart(byId("moistureChart"), [
+    { key: "absoluteHumidity", color: "#55d6e8" },
+    { key: "dewPointSpread", color: "#c5a3ff", axis: "right" }
+  ], { unit: "g/m³", rightUnit: "°C", empty: "Waiting for moisture samples" });
   drawChart(byId("pressureChart"), [
     { key: "pressure", color: "#75a7ff" },
     { key: "pressure_relative", color: "#c5a3ff" }
@@ -595,6 +638,10 @@ function render() {
   drawChart(byId("rainHistoryChart"), [
     { key: "rain", color: "#55d6e8" }
   ], { unit: "mm / 5 min", empty: "Waiting for XIAO rain aggregates" }, deviceHistory);
+  drawChart(byId("rfChart"), [
+    { key: "rssi", color: "#72e0b1" },
+    { key: "frameLoss", color: "#ff9b71", axis: "right" }
+  ], { unit: "dBm", rightUnit: "%", empty: "Waiting for RF samples" });
 }
 
 function renderCompass(direction, averageDirection, gustFactor) {
@@ -679,12 +726,13 @@ function renderDiagnostics() {
   setText("diagnosticRssi", Number.isFinite(numberFor("rssi")) ? `${formatNumber(numberFor("rssi"), 0)} dBm` : "—");
   setText("diagnosticUptime", formatUptime(receiverUptime));
   setText("diagnosticTransmitter", textFor("transmitter"));
+  setText("diagnosticTransmitterStatus", textFor("transmitterStatus"));
   setText("diagnosticLastSeen", textFor("lastSeen"));
   setText("diagnosticUnknown", textFor("unknownDevices"));
   setText("diagnosticDecoded", formatInteger(numberFor("decodedFrames")));
   setText("diagnosticLoss", Number.isFinite(numberFor("frameLoss")) ? `${formatNumber(numberFor("frameLoss"), 1)} %` : "—");
   setText("diagnosticJitter", Number.isFinite(numberFor("frameJitter")) ? `${formatNumber(numberFor("frameJitter"), 2)} s` : "—");
-  setText("diagnosticPressure", Number.isFinite(numberFor("pressureTendency")) ? `${formatSigned(numberFor("pressureTendency"), 1)} hPa / 3 h` : "—");
+  setText("diagnosticPressure", Number.isFinite(numberFor("pressureTendency")) ? `${pressureTendencyLabel(numberFor("pressureTendency"))} · ${formatSigned(numberFor("pressureTendency"), 1)} hPa / 3 h` : "—");
   setText("diagnosticPressureRelative", `${formatNumber(numberFor("pressureRelative"), 1)} hPa · offset ${formatSigned(numberFor("pressureOffset"), 1)} hPa`);
   setText("diagnosticLinkOffline", boolFor("linkOffline") === null ? "—" : boolFor("linkOffline") ? "Offline ≥15 min" : "Below 15 min");
   setText("diagnosticPlausibility", textFor("plausibilityIssues"));
@@ -814,7 +862,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   if (!prepared) return;
   const { context, width, height } = prepared;
   const left = 48;
-  const right = width - 16;
+  const right = width - (options.rightUnit ? 52 : 16);
   const top = 18;
   const bottom = height - 32;
   let minTime = Math.min(...points.map(point => point.time));
@@ -825,24 +873,47 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   }
   let minValue = Infinity;
   let maxValue = -Infinity;
+  let rightMinValue = Infinity;
+  let rightMaxValue = -Infinity;
   for (const point of points) {
     for (const item of series) {
       const value = point[item.key];
-      if (Number.isFinite(value)) {
+      if (!Number.isFinite(value)) continue;
+      if (item.axis === "right") {
+        rightMinValue = Math.min(rightMinValue, value);
+        rightMaxValue = Math.max(rightMaxValue, value);
+      } else {
         minValue = Math.min(minValue, value);
         maxValue = Math.max(maxValue, value);
       }
     }
   }
-  if (!Number.isFinite(minValue) || !Number.isFinite(maxValue)) {
+  const hasLeftValues = Number.isFinite(minValue) && Number.isFinite(maxValue);
+  const hasRightValues = Number.isFinite(rightMinValue) && Number.isFinite(rightMaxValue);
+  if (!hasLeftValues && !hasRightValues) {
     drawEmpty(canvas, options.empty);
     return;
   }
-  const padding = (maxValue - minValue) * 0.18 || 1;
-  minValue -= padding;
-  maxValue += padding;
+  if (!hasLeftValues) {
+    minValue = rightMinValue;
+    maxValue = rightMaxValue;
+  }
+  if (!hasRightValues) {
+    rightMinValue = minValue;
+    rightMaxValue = maxValue;
+  }
+  const padRange = (minimum, maximum) => {
+    const padding = (maximum - minimum) * 0.18 || 1;
+    return [minimum - padding, maximum + padding];
+  };
+  [minValue, maxValue] = padRange(minValue, maxValue);
+  [rightMinValue, rightMaxValue] = padRange(rightMinValue, rightMaxValue);
   const x = time => left + (time - minTime) / (maxTime - minTime) * (right - left);
-  const y = value => bottom - (value - minValue) / (maxValue - minValue) * (bottom - top);
+  const y = (value, axis = "left") => {
+    const minimum = axis === "right" ? rightMinValue : minValue;
+    const maximum = axis === "right" ? rightMaxValue : maxValue;
+    return bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
+  };
 
   context.font = "10px system-ui";
   context.textBaseline = "middle";
@@ -859,10 +930,19 @@ function drawChart(canvas, series, options, sourcePoints = history) {
     context.fillStyle = "#5f7b91";
     context.textAlign = "right";
     context.fillText(value.toFixed(Math.abs(maxValue - minValue) < 10 ? 1 : 0), left - 8, lineY);
+    if (options.rightUnit && hasRightValues) {
+      const rightValue = rightMaxValue - ratio * (rightMaxValue - rightMinValue);
+      context.textAlign = "left";
+      context.fillText(rightValue.toFixed(Math.abs(rightMaxValue - rightMinValue) < 10 ? 1 : 0), right + 8, lineY);
+    }
   }
   context.fillStyle = "#8ea9bd";
   context.textAlign = "left";
   context.fillText(options.unit, 4, 10);
+  if (options.rightUnit) {
+    context.textAlign = "right";
+    context.fillText(options.rightUnit, width - 4, 10);
+  }
   context.textAlign = "center";
   context.textBaseline = "top";
   for (let index = 0; index <= 2; index += 1) {
@@ -882,7 +962,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
         continue;
       }
       const pointX = x(point.time);
-      const pointY = y(value);
+      const pointY = y(value, item.axis);
       if (!drawing) {
         context.moveTo(pointX, pointY);
         drawing = true;
@@ -899,7 +979,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
     if (last) {
       context.beginPath();
       context.fillStyle = item.color;
-      context.arc(x(last.time), y(last[item.key]), 3.5, 0, Math.PI * 2);
+      context.arc(x(last.time), y(last[item.key], item.axis), 3.5, 0, Math.PI * 2);
       context.fill();
     }
   }
@@ -1325,6 +1405,16 @@ function bootstrap() {
         <div class="metric-value"><span id="dewPointValue">—</span><span id="dewPointUnit" class="metric-unit">°C</span></div>
         <div class="metric-foot">Calculated on the receiver</div>
       </article>
+      <article class="metric" style="--accent: var(--cyan)">
+        <div class="metric-head"><span>Absolute humidity</span><span class="metric-icon">💧</span></div>
+        <div class="metric-value"><span id="absoluteHumidityValue">—</span><span id="absoluteHumidityUnit" class="metric-unit">g/m³</span></div>
+        <div class="metric-foot">From temperature + relative humidity</div>
+      </article>
+      <article class="metric" style="--accent: var(--purple)">
+        <div class="metric-head"><span>Dew-point spread</span><span class="metric-icon">↔</span></div>
+        <div class="metric-value"><span id="dewPointSpreadValue">—</span><span id="dewPointSpreadUnit" class="metric-unit">°C</span></div>
+        <div id="dewPointSpreadFoot" class="metric-foot">Temperature − dew point</div>
+      </article>
       <article class="metric" style="--accent: var(--blue)">
         <div class="metric-head"><span>Wind average</span><span class="metric-icon">💨</span></div>
         <div class="metric-value"><span id="windSpeedValue">—</span><span id="windSpeedUnit" class="metric-unit">m/s</span></div>
@@ -1492,6 +1582,11 @@ function bootstrap() {
           <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
         </article>
         <article class="chart-card">
+          <div class="chart-heading"><h3>Absolute humidity · dew-point spread</h3><span id="moistureNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute humidity</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Dew-point spread</span></div>
+          <canvas id="moistureChart" role="img" aria-label="Absolute humidity and dew-point spread trend chart"></canvas>
+        </article>
+        <article class="chart-card">
           <div class="chart-heading"><h3>Absolute &amp; relative pressure · XIAO 5 min</h3><span id="pressureNow" class="chart-now">—</span></div>
           <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--blue)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Relative</span></div>
           <canvas id="pressureChart" role="img" aria-label="Absolute and relative pressure history from the XIAO"></canvas>
@@ -1500,6 +1595,11 @@ function bootstrap() {
           <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
           <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Rain per bucket</span></div>
           <canvas id="rainHistoryChart" role="img" aria-label="Rain history from the XIAO"></canvas>
+        </article>
+        <article class="chart-card">
+          <div class="chart-heading"><h3>RF signal · estimated frame loss</h3><span id="rfNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>RSSI</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--orange)"></span>Estimated loss</span></div>
+          <canvas id="rfChart" role="img" aria-label="RSSI and estimated frame loss trend chart"></canvas>
         </article>
       </div>
       <p id="deviceHistoryStatus" class="chart-footnote">Loading XIAO history…</p>
@@ -1519,6 +1619,7 @@ function bootstrap() {
           <div><dt>RSSI</dt><dd id="diagnosticRssi">—</dd></div>
           <div><dt>Receiver uptime</dt><dd id="diagnosticUptime">—</dd></div>
           <div><dt>Transmitter ID</dt><dd id="diagnosticTransmitter">—</dd></div>
+          <div><dt>Transmitter status</dt><dd id="diagnosticTransmitterStatus">—</dd></div>
           <div><dt>Last seen</dt><dd id="diagnosticLastSeen">—</dd></div>
           <div><dt>Unknown devices</dt><dd id="diagnosticUnknown">—</dd></div>
           <div><dt>Decoded frames</dt><dd id="diagnosticDecoded">—</dd></div>

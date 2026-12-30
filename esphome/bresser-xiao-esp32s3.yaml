@@ -309,12 +309,29 @@ sensor:
     accuracy_decimals: 1
     update_interval: 30s
     lambda: |-
-      float t = id(bresser_temperature).state;
-      float h = id(bresser_humidity).state;
-      if (isnan(t) || isnan(h) || h <= 0.0f) return NAN;
-      const float a = 17.27f, b = 237.7f;  // Magnus formula
-      float alpha = (a * t) / (b + t) + log(h / 100.0f);
-      return (b * alpha) / (a - alpha);
+      return bresser_analytics.dew_point();
+
+  - platform: template
+    name: "Absolute Humidity"
+    id: absolute_humidity
+    unit_of_measurement: "g/m³"
+    state_class: measurement
+    icon: "mdi:water"
+    accuracy_decimals: 2
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.absolute_humidity();
+
+  - platform: template
+    name: "Dew Point Spread"
+    id: dew_point_spread
+    unit_of_measurement: "°C"
+    state_class: measurement
+    icon: "mdi:thermometer"
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.dew_point_spread();
 
   - platform: template
     name: "Wind Chill"
@@ -724,6 +741,15 @@ text_sensor:
     update_interval: 5s
     lambda: |-
       return bresser_analytics.plausibility_issues();
+
+  - platform: template
+    name: "Transmitter Status"
+    id: transmitter_status
+    icon: "mdi:identifier"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return bresser_analytics.transmitter_status();
 
   - platform: bresser
     model: bresser_7in1

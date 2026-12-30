@@ -130,6 +130,82 @@ void test_link_statistics() {
   expect(analytics.link_stale(), "missing decoded frames become stale");
 }
 
+void test_moisture_metrics() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  expect(!std::isfinite(analytics.dew_point()), "dew point waits for a weather sample");
+  expect(!std::isfinite(analytics.absolute_humidity()), "absolute humidity waits for a weather sample");
+  expect(!std::isfinite(analytics.dew_point_spread()), "dew-point spread waits for a weather sample");
+
+  FakeReading reading;
+  reading.temperature = 20.0f;
+  reading.humidity = 50.0f;
+  process(analytics, reading, 0, epoch);
+  near(analytics.dew_point(), 9.254f, 0.002f, "Magnus dew point");
+  near(analytics.absolute_humidity(), 8.630f, 0.002f, "absolute humidity reference value");
+  near(analytics.dew_point_spread(), 10.746f, 0.002f, "temperature minus dew point");
+
+  reading.temperature = 0.0f;
+  reading.humidity = 100.0f;
+  process(analytics, reading, 12, epoch + 12);
+  near(analytics.dew_point(), 0.0f, 0.001f, "saturation dew point");
+  near(analytics.absolute_humidity(), 4.849f, 0.002f, "saturation absolute humidity");
+  near(analytics.dew_point_spread(), 0.0f, 0.001f, "zero spread at saturation");
+
+  reading.humidity = 0.0f;
+  process(analytics, reading, 24, epoch + 24);
+  expect(!std::isfinite(analytics.dew_point()), "zero humidity invalidates dew point");
+  expect(!std::isfinite(analytics.absolute_humidity()), "zero humidity invalidates absolute humidity");
+  expect(!std::isfinite(analytics.dew_point_spread()), "zero humidity invalidates spread");
+  reading.humidity = 101.0f;
+  process(analytics, reading, 36, epoch + 36);
+  expect(!std::isfinite(analytics.absolute_humidity()), "humidity above saturation is rejected for derived metrics");
+}
+
+void test_transmitter_change_status() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  expect(analytics.transmitter_status() == "Waiting for transmitter", "transmitter status waits for the first frame");
+  FakeReading reading;
+  reading.id = 42;
+  process(analytics, reading, 0, epoch);
+  near(analytics.transmitter_changes(), 0.0f, 0.0f, "first transmitter is not a change");
+  expect(analytics.transmitter_status().find("ID 42") != std::string::npos, "status contains current transmitter");
+  expect(analytics.transmitter_status().find("no change") != std::string::npos, "stable transmitter status");
+  reading.id = 43;
+  process(analytics, reading, 12, epoch + 12);
+  near(analytics.transmitter_changes(), 1.0f, 0.0f, "transmitter change counter");
+  expect(analytics.transmitter_status().find("previous 42") != std::string::npos, "status retains previous transmitter");
+  process(analytics, reading, 24, epoch + 24);
+  near(analytics.transmitter_changes(), 1.0f, 0.0f, "unchanged ID does not increment counter");
+  reading.id = 44;
+  process(analytics, reading, 36, epoch + 36);
+  near(analytics.transmitter_changes(), 2.0f, 0.0f, "multiple transmitter changes are counted");
+  expect(analytics.transmitter_status().find("2 changes") != std::string::npos, "status pluralizes changes");
+}
+
+void test_rain_quantization_and_reconciliation() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000000;
+  FakeReading reading;
+  reading.rain = 100.0f;
+  process(analytics, reading, 0, epoch);
+  reading.rain = 100.1f;
+  process(analytics, reading, 12, epoch + 12);
+  analytics.tick(12000, epoch + 12);
+  expect(!std::isfinite(analytics.rain_rate_5m()), "short coverage suppresses quantized rain rate");
+  analytics.tick(60000, epoch + 60);
+  near(analytics.rain_rate_5m(), 6.0f, 0.01f, "one 0.1 mm tip uses the actual coverage window");
+  near(analytics.rain_event_total(), 0.1f, 0.001f, "event total reconciles with one tip");
+  near(analytics.rain_total_since_reset(), analytics.rain_event_total(), 0.001f,
+       "since-reset and active-event totals reconcile");
+  reading.rain = 100.1f;
+  process(analytics, reading, 72, epoch + 72);
+  analytics.tick(120000, epoch + 120);
+  near(analytics.rain_rate_5m(), 3.0f, 0.01f, "rate falls as the same tip ages across the window");
+  near(analytics.rain_total_since_reset(), 0.1f, 0.001f, "unchanged counter does not create rain");
+}
+
 void test_pressure_and_storm_watch() {
   BresserAnalytics rising;
   const uint32_t epoch = 1700000000;
@@ -353,6 +429,9 @@ int main() {
   test_wind_lull();
   test_rain_rate_event_and_reset();
   test_link_statistics();
+  test_moisture_metrics();
+  test_transmitter_change_status();
+  test_rain_quantization_and_reconciliation();
   test_pressure_and_storm_watch();
   test_pressure_offset_and_feels_like();
   test_rain_windows_and_reset_total();
