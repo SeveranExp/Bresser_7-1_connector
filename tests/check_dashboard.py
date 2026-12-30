@@ -14,7 +14,7 @@ yaml_names = set(re.findall(r'^\s+name: "([^"]+)"', yaml, re.MULTILINE))
 missing_entities = sorted(entity_id for entity_id in entities if entity_id.split("/", 1)[1] not in yaml_names)
 assert not missing_entities, f"Dashboard entities missing from YAML: {missing_entities}"
 
-defined_ids = re.findall(r'\bid="([^"]+)"', js)
+defined_ids = re.findall(r'\bid="([^"]+)"', js) + re.findall(r'\.id\s*=\s*"([^"]+)"', js)
 assert len(defined_ids) == len(set(defined_ids)), "Duplicate static dashboard IDs"
 defined = set(defined_ids)
 referenced = set(re.findall(r'(?:byId|setText|setStatus)\("([^"]+)"', js))
@@ -33,5 +33,20 @@ assert not re.search(r'https?://', mockup), "Mockup must not reference external 
 assert css.count("{") == css.count("}"), "Unbalanced CSS braces"
 assert css.count("(") == css.count(")"), "Unbalanced CSS parentheses"
 
+layout_block = js.split("const LAYOUT_SECTION_DEFAULTS = Object.freeze([", 1)[1].split("]);", 1)[0]
+layout_sections = re.findall(r'\{ id: "([^"]+)"', layout_block)
+assert layout_sections == ["status", "current", "analytics", "trends", "insights"]
+assert "const LAYOUT_STORAGE_KEY = \"bresser-weather-dashboard-layout-v1\"" in js
+assert "localStorage.getItem(LAYOUT_STORAGE_KEY)" in js
+assert "localStorage.setItem(LAYOUT_STORAGE_KEY" in js
+assert 'handle.addEventListener("pointerdown"' in js
+assert 'document.addEventListener("pointermove"' in js
+assert 'touch-action: none' in css
+assert 'classList.toggle("collapsed"' in js
+assert 'event.key !== "ArrowUp"' in js and 'event.key !== "ArrowDown"' in js
+for control in ["layoutEdit", "layoutExpand", "layoutCollapse", "layoutReset", "layoutStatus"]:
+    assert control in defined and control in referenced, f"Missing layout control: {control}"
+
 print(f"Dashboard static checks passed: {len(entities)} entities, {len(defined)} unique IDs, {len(referenced)} referenced IDs")
+print(f"Dynamic layout checks passed: {len(layout_sections)} sections, persistent storage, pointer/touch and keyboard reordering")
 print("Mockup covers every entity and uses only the firmware's local CSS/JS assets")

@@ -113,12 +113,38 @@ approximation. Its inline script supplies representative entity/history data and
 `window.BRESSER_DASHBOARD_MOCKUP__ = true`. The connection badge explicitly says **Mockup**.
 
 Mockup mode makes no EventSource, REST, or history requests and does not read or write browser
-history. Offset and reset controls only demonstrate local behavior and report that no device changed.
-The firmware never sets the mockup flag and continues to display real entity data only.
+**weather history**. Offset and reset controls only demonstrate local behavior and report that no device
+changed. Layout preferences are stored separately under the dynamic-layout key. The firmware never sets
+the mockup flag and continues to display real entity data only.
 
 The mockup specifies the complete layout: current metrics, Feels Like, status strip, compass and wind
 rose, UV/rain/pressure panels, offset editor, timestamped records and reset control, five trend charts,
-alerts, diagnostics, raw frames, responsive breakpoints, and browser-history control.
+alerts, diagnostics, raw frames, responsive breakpoints, browser-history control, and the five dynamic
+sections described below.
+
+Rendered default-layout captures (all 1440 px wide) are included for visual review:
+[overview](images/bresser-dashboard-mockup-overview.png) (1440 × 2118),
+[trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1150),
+[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
+[full page](images/bresser-dashboard-mockup-full.png) (1440 × 3974).
+
+![Rendered Bresser dashboard overview](images/bresser-dashboard-mockup-overview.png)
+
+### Dynamic layout and persistence
+
+The live page and mockup share five collapsible sections: **Station status**, **Current conditions**,
+**Weather analytics**, **Trends**, and **Alerts & diagnostics**. **Edit layout** enables pointer/touch
+drag handles and prevents accidental activation of the dimmed section content. A focused handle also
+supports **Arrow Up**/**Arrow Down** reordering. The toolbar provides **Expand all**, **Collapse all**,
+and confirmed **Reset layout** actions.
+
+Order and collapsed state are versioned and saved in browser `localStorage` under
+`bresser-weather-dashboard-layout-v1`. This is independent of the weather-history storage key. The layout
+survives firmware/OTA updates on the same origin (scheme, hostname/IP, and port), without writing ESP32
+flash; changing origin or browser, using private browsing, or clearing site data can reset it. Invalid or
+duplicate saved section IDs are removed and newly introduced defaults are appended. If browser storage is
+unavailable, changes last only for the session. Mockup layout preferences are intentionally saved too,
+but mockup weather data remains isolated and makes no network requests.
 
 ### Live controls
 
@@ -136,9 +162,12 @@ internet.
 - `tests/run_analytics_tests.sh` covers full-window rain boundaries, counter resets, pressure offsets,
   formula values and domains, records/timestamps, histogram wrapping/expiry, plausibility
   non-destruction, link-offline timing, JSON fields, and bounded buffers.
-- `tests/run_dashboard_tests.sh` checks JavaScript syntax, all 54 entity mappings, 105 unique/referenced
-  DOM IDs, complete mockup entity coverage, local-only mockup assets, and CSS balance.
+- `tests/run_dashboard_tests.sh` checks JavaScript syntax, all 54 entity mappings, 111 unique/referenced
+  DOM IDs, five-section dynamic-layout invariants, complete mockup entity coverage, local-only mockup
+  assets, and CSS balance.
 - Browser-domain jsdom checks cover SSE, REST fallback, raw-only suppression, previous analytics, new
   records/wind rose/pressure/rain rendering, exact control POST routes, and mockup zero-network behavior.
+  Headless Chromium desktop and mobile-touch checks additionally cover collapse/expand, drag and keyboard
+  reordering, reset, reload persistence, and recovery from malformed saved ordering.
 - Base and OLED-inclusive ESPHome configurations validate. Final firmware size and hardware-validation
   results are recorded in [`README.md`](../README.md) and [`12`](12-analytics-and-pressure.md).

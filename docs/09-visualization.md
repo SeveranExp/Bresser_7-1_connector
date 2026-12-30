@@ -22,6 +22,11 @@ the two views are complementary:
 - Browser history uses `localStorage`, capped at **720 samples**. The XIAO separately exposes 720 raw
   samples and 288 five-minute aggregates through `/api/bresser/history`; pressure/rain charts use those
   aggregates. Neither RAM/browser buffer is a long-term multi-user store.
+- Five dashboard sections can be collapsed and reordered without reflashing. **Edit layout** enables
+  mouse/touch dragging; focused handles also accept **Arrow Up**/**Arrow Down**. Order and collapsed state
+  use the separate `bresser-weather-dashboard-layout-v1` browser key, survive OTA updates on the same
+  origin, and never write ESP32 flash. Changed origins, browsers, private browsing, or cleared site data
+  do not retain the layout.
 - Best for bring-up, antenna placement, quick local viewing, and raw RF inspection. Physical
   browser/RF testing on the XIAO is still pending.
 

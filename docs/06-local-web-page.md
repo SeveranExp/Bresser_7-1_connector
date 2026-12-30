@@ -43,13 +43,40 @@ independently keeps **720 raw samples** and **288 five-minute aggregates** in RA
 `/api/bresser/history`. Device history requires valid SNTP time for JSON timestamps and is cleared on
 reboot. Neither buffer replaces openHAB persistence.
 
+## Dynamic layout and persistence
+
+The dashboard has five movable sections: **Station status**, **Current conditions**, **Weather analytics**,
+**Trends**, and **Alerts & diagnostics**. Each section has a collapse/expand button. **Edit layout**
+enables the drag handles and dims the section content so controls are not activated accidentally;
+**Done** leaves edit mode. **Expand all**, **Collapse all**, and **Reset layout** (with confirmation)
+are available in the toolbar.
+
+- Drag a handle with a mouse, pen, or touch pointer. While edit mode is active, focusing a handle and
+  pressing **Arrow Up** or **Arrow Down** also moves that section; focus stays on the handle.
+- The versioned layout is saved in browser `localStorage` under
+  `bresser-weather-dashboard-layout-v1`, separately from the 720-sample weather-history key. It stores
+  section order and collapsed state, and unknown/duplicate saved IDs are discarded while new default
+  sections are appended.
+- Because this is browser storage, the layout survives OTA/firmware updates when the origin
+  (scheme, hostname or IP, and port) is unchanged. It does not follow a changed origin, another
+  browser/device, private browsing, or cleared site data. It causes **no ESP32 flash writes or flash
+  wear**. If storage is unavailable, the layout remains session-only.
+- The HTML mockup intentionally supports the same layout controls and layout storage for design review;
+  this is separate from its isolated representative weather data and zero-network behavior.
+
 ## Exact design mockup
 
 [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders this same CSS, JavaScript,
 and DOM with representative data. It is explicitly labeled **Mockup**, makes zero network requests,
-and never reads or writes browser history. Its controls demonstrate local behavior only. Keep the
-repository directory layout so its relative links resolve to the firmware assets. See
+and never reads or writes browser **weather history**. Its controls demonstrate local behavior only;
+layout preferences use the separate key described above. Keep the repository directory layout so its
+relative links resolve to the firmware assets. See
 [`13 — Manual features and mockup`](13-manual-features-and-mockup.md) for the complete specification.
+
+Rendered default-layout captures are available for review: [overview](images/bresser-dashboard-mockup-overview.png)
+(1440 × 2118), [trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1150),
+[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
+[full page](images/bresser-dashboard-mockup-full.png) (1440 × 3974).
 
 **openHAB remains the long-term history and alerting system.** Its built-in persistence and Main UI
 widgets are the right place for days/weeks of trends, rain totals, notifications, and cross-node
@@ -93,15 +120,18 @@ stay in openHAB.
 - `esphome config` on **ESPHome 2026.12.3**: valid for the base configuration and the configuration
   with the optional OLED package.
 - Full `esphome compile` on **ESP-IDF 6.1.1**: successful; final analytics/dashboard build uses
-  **56.6% flash** (1037947 / 1835008 bytes) and **49.9% RAM** (170407 / 341760 bytes), with 43% of
+  **56.7% flash** (1041163 / 1835008 bytes) and **49.9% RAM** (170407 / 341760 bytes), with 43% of
   the smallest app partition free. IRAM reports 100% but linking succeeds.
 - Generated C++ contains the embedded index, CSS, and JavaScript resources and no `oi.esphome.io`
   asset reference. Decoding the generated arrays confirmed byte-for-byte equality with the repository
-  CSS (16422 bytes) and JavaScript (61287 bytes); the index references only local `/0.css` and `/0.js`.
-- `tests/run_dashboard_tests.sh` passes: JavaScript syntax, 54 entity mappings, 105 unique/referenced
-  IDs, complete mockup coverage, local-only assets, and CSS balance. jsdom tests cover SSE, REST
-  fallback, raw-only history suppression, analytics, new records/wind rose/controls, and zero-network
-  mockup behavior. Host C++ tests and ASan/UBSan also pass.
+  CSS (19746 source bytes; 4381 compressed bytes) and JavaScript (72391 source bytes; 17178 compressed
+  bytes); the index references only local `/0.css` and `/0.js`.
+- `tests/run_dashboard_tests.sh` passes: JavaScript syntax, 54 entity mappings, 111 unique/referenced
+  IDs, five-section dynamic-layout checks, complete mockup coverage, local-only assets, and CSS balance.
+  jsdom tests cover SSE, REST fallback, raw-only history suppression, analytics, records/wind rose/
+  controls, and zero-network mockup behavior. Headless Chromium desktop and mobile-touch checks cover
+  collapsing, drag/keyboard reordering, reset, persistence, and malformed-state recovery. Host C++ tests
+  and ASan/UBSan also pass.
 - The locally vendored decoder passes **1556/1556** upstream golden vectors. Its GPL-3.0 and
   rtl_433 GPL-2.0-or-later notices are preserved; see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 - Hardware RF reception and browser testing on the physical XIAO remain pending.

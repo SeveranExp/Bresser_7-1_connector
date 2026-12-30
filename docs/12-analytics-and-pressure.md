@@ -177,16 +177,17 @@ by the example. These rules have not been run against your openHAB instance.
   rain totals/rates and resets, decoded-frame loss/interval jitter/RSSI/offline timing, pressure offset/
   regression/staleness, NOAA formula values, records/timestamps, plausibility flags, storm watch, JSON
   output, and bounded buffers. Run `tests/run_analytics_tests.sh`.
-- `tests/run_dashboard_tests.sh` covers JavaScript syntax, 54 entity mappings, 105 unique/referenced
-  IDs, mockup entity coverage, local-only assets, and CSS balance. Browser-domain checks cover SSE,
-  REST fallback, raw-only history suppression, analytics, records/wind rose/controls, and zero-network
-  mockup behavior.
+- `tests/run_dashboard_tests.sh` covers JavaScript syntax, 54 entity mappings, 111 unique/referenced
+  IDs, dynamic-layout invariants, mockup entity coverage, local-only assets, and CSS balance. Browser-domain
+  checks cover SSE, REST fallback, raw-only history suppression, analytics, records/wind rose/controls,
+  and zero-network mockup behavior; desktop and mobile-touch Chromium checks cover the dynamic layout.
 - ESPHome **2026.12.3** base and OLED-inclusive configurations are valid. Final ESP-IDF **6.1.1**
-  compilation succeeds with temporary random secrets outside the repository: **1037947 bytes flash
-  (56.6%)**, **170407 bytes RAM (49.9%)**, and 43% of the smallest app partition free. IRAM reports
+  compilation succeeds with temporary random secrets outside the repository: **1041163 bytes flash
+  (56.7%)**, **170407 bytes RAM (49.9%)**, and 43% of the smallest app partition free. IRAM reports
   100% but linking succeeds. Generated HTML uses only local assets, and decoded CSS/JS arrays match
-  the repository byte-for-byte. Host tests also pass under ASan/UBSan. The vendored decoder remains
-  byte-for-byte unchanged and its 1556 golden vectors pass.
+  the repository byte-for-byte (19746 / 72391 source bytes). Host tests also pass under ASan/UBSan.
+  The vendored decoder remains byte-for-byte unchanged and its 1556 golden vectors pass.
 - **Still requires your hardware:** RF reception, GPIO38/RXEN behavior, MQTT broker authentication and
   retained delivery, openHAB Rules DSL/item generation/persistence, pressure-source behavior, history
-  endpoint and offset/reset controls on the device, and dashboard rendering on the physical XIAO.
+  endpoint and offset/reset controls on the device, and dashboard rendering/dynamic layout controls on the
+  physical XIAO.

@@ -70,14 +70,25 @@ dashboards or automations.
 The port-80 page is the **Bresser dashboard**, not the stock ESPHome list: live cards, Feels Like,
 a wind compass and five-minute wind rose, UV/RSSI gauges, full-window rain totals, absolute/relative
 pressure with an offset editor, timestamped records and reset, plausibility/weather indicators, raw
-diagnostics, and real-data Canvas charts. It uses embedded local CSS/JS with SSE updates and REST
-fallback—no CDN or extra server. The XIAO computes rain, wind, RF-link, pressure, and record analytics
-and keeps bounded raw/five-minute history. Browser charts retain 720 samples; openHAB remains the
-long-term history and alerting layer.
+diagnostics, and real-data Canvas charts. Five sections can be collapsed and reordered with pointer/touch
+dragging or keyboard arrows; **Edit layout** enables dragging, while **Expand all**, **Collapse all**, and
+**Reset layout** provide bulk controls. Layout preferences save in browser `localStorage` under
+`bresser-weather-dashboard-layout-v1`, so they survive OTA/firmware updates when the dashboard origin
+(scheme/hostname/IP/port) stays unchanged; no ESP32 flash is written. The page uses embedded local CSS/JS
+with SSE updates and REST fallback—no CDN or extra server. The XIAO computes rain, wind, RF-link, pressure,
+and record analytics and keeps bounded raw/five-minute history. Browser charts retain 720 samples; openHAB
+remains the long-term history and alerting layer.
 
 **[Open the exact HTML dashboard mockup](docs/bresser-dashboard-mockup.html)** to review the complete
 layout with representative data. It renders the same CSS/JS/DOM as the firmware page, is explicitly
-labeled **Mockup**, makes zero network requests, and never changes device or browser-history data.
+labeled **Mockup**, makes zero network requests, and never changes device or browser weather-history data.
+Layout preferences are saved separately in the same browser for design review.
+
+| Rendered overview | Rendered trends | Rendered diagnostics |
+|---|---|---|
+| [1440 × 2118](docs/images/bresser-dashboard-mockup-overview.png) | [1440 × 1150](docs/images/bresser-dashboard-mockup-trends.png) | [1440 × 706](docs/images/bresser-dashboard-mockup-diagnostics.png) |
+
+[Open the full-page rendered capture (1440 × 3974)](docs/images/bresser-dashboard-mockup-full.png).
 
 ## 🚀 Quick start
 
@@ -119,15 +130,15 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
 | Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **56.6% flash (1037947 bytes)**, **49.9% RAM (170407 bytes)**; 43% of the smallest app partition free |
-| On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/control checks pass |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **56.7% flash (1041163 bytes)**, **49.9% RAM (170407 bytes)**; 43% of the smallest app partition free |
+| On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/layout/control checks pass |
 | RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
 | openHAB integration | 🟡 **Pending** | Confirm entities on port `6053`, MQTT delivery, Rules DSL syntax, calendar persistence, and alert behavior |
 | OLED display | ⚪ **Optional** | SSD1306 package is ready but disabled by default |
 
-> **Validation boundary:** configuration, compilation, host analytics, and simulated dashboard/control
-> checks are verified; RF reception, MQTT/openHAB rules and persistence, and physical dashboard
-> rendering/controls still need to be tested on your hardware.
+> **Validation boundary:** configuration, compilation, host analytics, and simulated dashboard/layout/
+> control checks are verified; RF reception, MQTT/openHAB rules and persistence, and physical dashboard
+> rendering/dynamic layout controls still need to be tested on your hardware.
 
 ## 🗺️ Documentation
 

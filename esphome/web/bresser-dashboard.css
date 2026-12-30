@@ -877,6 +877,172 @@ canvas {
   font-size: 0.72rem;
 }
 
+.layout-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(9, 23, 38, 0.88);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+}
+
+.layout-title {
+  margin-right: 4px;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.layout-toolbar button,
+.section-chrome button {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: rgba(85, 214, 232, 0.06);
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.layout-toolbar button {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.layout-toolbar button:hover,
+.section-chrome button:hover {
+  border-color: rgba(85, 214, 232, 0.38);
+  color: var(--text);
+  background: rgba(85, 214, 232, 0.15);
+}
+
+#layoutEdit[aria-pressed="true"] {
+  border-color: rgba(85, 214, 232, 0.48);
+  color: var(--cyan);
+  background: rgba(85, 214, 232, 0.18);
+}
+
+.layout-status {
+  flex-basis: 100%;
+  color: var(--faint);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.dashboard-sections {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.dashboard-section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  transition: border-color 160ms ease, background 160ms ease, opacity 160ms ease;
+}
+
+.section-chrome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin: 0 4px 8px;
+}
+
+.section-title {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.section-chrome button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.section-drag-handle {
+  visibility: hidden;
+  pointer-events: none;
+  touch-action: none;
+  color: var(--faint);
+  font-size: 1rem;
+}
+
+.section-collapse {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.layout-editing .dashboard-section {
+  border-color: rgba(85, 214, 232, 0.22);
+  background: rgba(85, 214, 232, 0.035);
+}
+
+.layout-editing .section-drag-handle {
+  visibility: visible;
+  pointer-events: auto;
+  cursor: grab;
+  color: var(--cyan);
+}
+
+.layout-editing .section-drag-handle:active {
+  cursor: grabbing;
+}
+
+.layout-editing .section-content {
+  pointer-events: none;
+  opacity: 0.68;
+}
+
+.dashboard-section.dragging {
+  border-color: var(--cyan);
+  border-style: dashed;
+  opacity: 0.45;
+}
+
+.dashboard-section.collapsed .section-chrome {
+  margin-bottom: 0;
+}
+
+.section-content[hidden] {
+  display: none;
+}
+
+.dashboard-section .status-strip,
+.dashboard-section .metrics-grid,
+.dashboard-section .panel-grid,
+.dashboard-section .charts-section,
+.dashboard-section .bottom-grid {
+  margin-bottom: 0;
+}
+
+.section-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.layout-toolbar button:focus-visible,
+.section-chrome button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 @media (max-width: 1100px) {
   .records-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -902,6 +1068,14 @@ canvas {
 @media (max-width: 800px) {
   .app-shell {
     padding-top: 22px;
+  }
+
+  .layout-title {
+    flex-basis: 100%;
+  }
+
+  .layout-toolbar button {
+    flex: 1 1 auto;
   }
 
   .topbar,
@@ -951,6 +1125,14 @@ canvas {
 }
 
 @media (max-width: 480px) {
+  .layout-toolbar button {
+    flex-basis: calc(50% - 8px);
+  }
+
+  .section-chrome {
+    margin-inline: 2px;
+  }
+
   .records-list,
   .pressure-comparison {
     grid-template-columns: 1fr;

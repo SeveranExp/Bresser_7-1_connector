@@ -124,8 +124,10 @@ configuration).
 - The dashboard consumes **`/events` SSE** for live entity states and falls back to the REST API.
   It provides responsive metric cards, a wind compass and wind rose, UV/RSSI gauges, rain totals,
   absolute/relative pressure, timestamped records, weather indicators, raw-frame diagnostics, and
-  Canvas trend charts. [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders
-  the same assets with explicitly labeled representative data.
+  Canvas trend charts. Five sections support collapse/expand, pointer/touch drag reordering, and keyboard
+  arrow reordering; layout state persists in browser `localStorage` across firmware updates on the same
+  origin. [`docs/bresser-dashboard-mockup.html`](bresser-dashboard-mockup.html) renders the same assets
+  with explicitly labeled representative data.
 - Browser charts use up to 720 real samples. Pressure/rain charts also use the XIAO's bounded
   five-minute aggregates from `/api/bresser/history`; **openHAB persistence** remains the long-term store.
 - The YAML computes **dew point**, **Beaufort**, **Wind Chill**, **Heat Index**, and **Feels Like** and
@@ -148,15 +150,17 @@ configuration).
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
   the shared I²C bus, sniffing diagnostics, local vendored decoder, MQTT pressure input, analytics,
-  history handler, manual-inspired records/controls, and embedded dashboard assets (flash **56.6 %**,
-  RAM **49.9 %**, 43% of the smallest app partition free). Details in `05` (§ Verification). Visualization: Bresser dashboard + openHAB
-  Main UI widget template (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for
-  long-term charts — see `09`.
-- Dashboard checks: `tests/run_dashboard_tests.sh` passes with 54 entity mappings and 105 unique/
-  referenced IDs; generated HTML contains only local `/0.css` and `/0.js` assets, and decoded embedded
-  CSS/JS matches the repository. jsdom tests cover SSE, REST fallback, raw-only history suppression,
-  analytics, records/wind rose/controls, and zero-network mockup behavior. Host analytics tests and
-  ASan/UBSan pass. Physical RF/broker/browser/control testing remains pending.
+  history handler, manual-inspired records/controls, dynamic dashboard layout, and embedded dashboard
+  assets (flash **56.7 %**, RAM **49.9 %**, 43% of the smallest app partition free). Details in `05`
+  (§ Verification). Visualization: Bresser dashboard + openHAB Main UI widget template
+  (`openhab/mainui-bresser-widget.yaml`) with built-in persistence for long-term charts — see `09`.
+- Dashboard checks: `tests/run_dashboard_tests.sh` passes with 54 entity mappings and 111 unique/
+  referenced IDs plus dynamic-layout invariants; generated HTML contains only local `/0.css` and `/0.js`
+  assets, and decoded embedded CSS/JS matches the repository. jsdom tests cover SSE, REST fallback,
+  raw-only history suppression, analytics, records/wind rose/controls, and zero-network mockup behavior.
+  Headless Chromium desktop/mobile-touch checks cover layout collapse, drag/keyboard reordering, reset,
+  and persistence. Host analytics tests and ASan/UBSan pass. Physical RF/broker/browser/control testing
+  remains pending.
 - Not yet verified: actual RF reception and the GPIO38/RXEN question — hardware bring-up required
   (`07-next-steps.md`).
 
