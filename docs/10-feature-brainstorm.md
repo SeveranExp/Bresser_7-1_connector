@@ -13,8 +13,10 @@ already, 📦 prepared but disabled, 💡 idea.
 | `unknown_devices` (neighbor Bresser transmitters) | S | ✅ | Finds other 868 MHz stations in range |
 | Bresser dashboard with live cards, compass, gauges and Canvas charts | M | ✅ | Embedded `bresser-dashboard.css` / `bresser-dashboard.js`; SSE + REST fallback; browser-local history |
 | SSD1306 OLED status page | S | 📦 | `esphome/optional/oled-ssd1306.yaml`, planned purchase |
-| More derived values: absolute humidity, heat index, wind chill, frost/mold risk, cardinal wind direction (N/NE/…), rain-per-hour | S | 💡 | Template sensors; mold risk can combine outdoor dew point with indoor BME680 data in openHAB |
-| Frame-rate interference alarm (frames/min drops below threshold) | S | 💡 | openHAB rule on the counter derivative |
+| Rain rate/events, 10 min wind mean/max/circular direction, gust factor and lull | M | ✅ | Host-tested local C++ engine; native ESPHome entities and dashboard cards |
+| Absolute humidity, heat index, wind chill, frost/mold risk | S/M | 💡 | Heat index/frost indicators exist in the dashboard; mold risk can combine outdoor dew point with indoor BME68x data in openHAB |
+| Decoded-frame loss, interval jitter, rolling RSSI and stale-link alarm | M | ✅ | Uses validated 7-in-1 frames and nominal 12 s cadence; estimate, not raw packet-error rate |
+| Bounded raw + five-minute device history and JSON endpoint | M | ✅ | 720 raw samples + 288 aggregates in RAM; openHAB remains long-term storage |
 | Duty-cycled RX for battery operation (wake ~every 12 s, listen in windows) | M/L | 💡 | Only if the receiver ever goes battery; tradeoff = missed frames; continuous RX on USB is the current design |
 | OTA encryption instead of password, watchdog/auto-restart, web_server auth | S | 💡 | Hardening for a device reachable on the LAN |
 
@@ -23,11 +25,11 @@ already, 📦 prepared but disabled, 💡 idea.
 | Feature | Effort | Status | Note |
 |---|---|---|---|
 | History charts via openHAB built-in persistence + Main UI widgets | S | 📦 | `09-visualization.md` + `openhab/mainui-bresser-widget.yaml` |
-| Storm alert from **existing BME680 pressure tendency** (3 h drop) + gust threshold | S | 💡 | No new hardware; combines two data sources |
-| Frost/ice warning, heavy-rain alert, UV exposure warning, sensor-battery-low notification | S | 💡 | Rules on the received entities |
+| Pressure rate/tendency and experimental storm watch from **BME680/BME688/BME690 or OpenWeatherMap** | M | ✅ | openHAB selects one source and publishes hPa over MQTT; not an official warning |
+| Frost/ice warning, heavy-rain alert, UV exposure warning, sensor-battery-low notification | S | 📦 | Dashboard indicators plus adaptable `openhab/bresser-alerts.rules`; notification service remains user-specific |
 | Receiver offline / stale-data alert (`online`, `last_seen`, frame rate) | S | 💡 | Distinguishes "no wind" from "no reception" |
 | Automations: irrigation skip after rain, awning/blinds on gusts, ventilation advice on mold risk, heating boost on frost | M | 💡 | Uses outdoor + indoor (BME680) data together |
-| Nowcasting: compare own pressure tendency with DWD/OpenWeatherMap forecast | M | 💡 | openHAB has `dwdunwetter`/`openweathermap` bindings |
+| Nowcasting: compare own pressure tendency with DWD/OpenWeatherMap forecast | M | 💡 | Pressure input is ready; forecast comparison remains a future openHAB rule |
 | Optional publishing to WeatherUnderground/AWEKAS | S | 💡 | Opt-in only; local-first remains the default |
 | **Voice weather briefing** via openHAB 5.3 voice features + ESPHome Voice satellite | M | 💡 | "Good morning" report from our own sensor data |
 | **LLM/MCP queries**: "How is the weather at home?" answered from live items (ChatGPT binding/Ollama, MCP add-on) | M | 💡 | 5.2/5.3 features; keep it read-only |

@@ -59,6 +59,44 @@ slots:
               actionItem: bresser_rain
           - component: oh-label-item
             config:
+              item: bresser_rain_rate_5m
+              title: "Rain rate (5 min)"
+              icon: "oh:rain"
+              action: analyze
+              actionItem: bresser_rain_rate_5m
+          - component: oh-label-item
+            config:
+              item: bresser_rain_event_total
+              title: "Rain event total"
+              icon: "oh:rain"
+          - component: oh-label-item
+            config:
+              item: bresser_wind_speed_average_10m
+              title: "Wind mean (10 min)"
+              icon: "oh:wind"
+              action: analyze
+              actionItem: bresser_wind_speed_average_10m
+          - component: oh-label-item
+            config:
+              item: bresser_wind_gust_factor
+              title: "Wind gust factor"
+              icon: "oh:wind"
+          - component: oh-label-item
+            config:
+              item: bresser_pressure_input
+              title: "Pressure (selected source)"
+              icon: "oh:pressure"
+              action: analyze
+              actionItem: bresser_pressure_input
+          - component: oh-label-item
+            config:
+              item: bresser_pressure_tendency_3h
+              title: "Pressure tendency (3 h)"
+              icon: "oh:pressure"
+              action: analyze
+              actionItem: bresser_pressure_tendency_3h
+          - component: oh-label-item
+            config:
               item: bresser_uv_index
               title: "UV index"
               icon: "oh:sun"
@@ -74,6 +112,16 @@ slots:
               icon: "oh:network"
               action: analyze
               actionItem: bresser_rssi
+          - component: oh-label-item
+            config:
+              item: bresser_frame_loss_percent
+              title: "Estimated decoded frame loss"
+              icon: "oh:network"
+          - component: oh-label-item
+            config:
+              item: bresser_frame_jitter
+              title: "Frame interval jitter"
+              icon: "oh:time"
           - component: oh-label-item
             config:
               item: bresser_frames_received
@@ -94,6 +142,21 @@ slots:
               item: bresser_online
               title: "Receiver online"
               icon: "oh:status"
+          - component: oh-label-item
+            config:
+              item: bresser_decoded_link_stale
+              title: "Decoded link stale"
+              icon: "oh:status"
+          - component: oh-label-item
+            config:
+              item: bresser_pressure_input_stale
+              title: "Pressure input stale"
+              icon: "oh:status"
+          - component: oh-label-item
+            config:
+              item: bresser_storm_watch
+              title: "Experimental storm watch"
+              icon: "oh:alert"
     - component: f7-card-content
       slots:
         default:
@@ -118,5 +181,12 @@ slots:
         label: "Temperature & wind speed (last 8 h)"
         items: "bresser_temperature,bresser_wind_speed"
         period: 8h
+        service: rrd4j
+        chartType: line
+    - component: oh-chart
+      config:
+        label: "Pressure & rain rate (last 24 h)"
+        items: "bresser_pressure_input,bresser_rain_rate_5m"
+        period: 24h
         service: rrd4j
         chartType: line

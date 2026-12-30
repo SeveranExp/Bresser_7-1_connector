@@ -7,13 +7,37 @@ const ENTITY = Object.freeze({
   windDirection: "sensor/Wind Direction",
   windForce: "sensor/Wind Force",
   rain: "sensor/Rain",
+  rainRate5m: "sensor/Rain Rate 5m",
+  rainRate1h: "sensor/Rain Rate 1h",
+  rainEventTotal: "sensor/Rain Event Total",
+  windAverage: "sensor/Wind Average 10m",
+  windGustMax: "sensor/Wind Gust Max 10m",
+  windDirectionAverage: "sensor/Wind Direction Average 10m",
+  windGustFactor: "sensor/Wind Gust Factor",
   illuminance: "sensor/Illuminance",
   uv: "sensor/UV Index",
   rssi: "sensor/Signal",
+  rssiAverage: "sensor/RSSI Average 15m",
+  rssiMinimum: "sensor/RSSI Minimum 15m",
   frames: "sensor/Frames Received",
+  decodedFrames: "sensor/Decoded Frames",
+  frameLoss: "sensor/Estimated Frame Loss",
+  frameInterval: "sensor/Frame Interval Average",
+  frameJitter: "sensor/Frame Interval Jitter",
+  pressure: "sensor/Pressure",
+  pressureRate: "sensor/Pressure Rate",
+  pressureTendency: "sensor/Pressure Tendency 3h",
+  historyRaw: "sensor/History Raw Samples",
+  historyAggregate: "sensor/History Aggregate Samples",
   online: "binary_sensor/Online",
   batteryLow: "binary_sensor/Battery Low",
   startup: "binary_sensor/Startup",
+  rainActive: "binary_sensor/Rain Active",
+  windLull: "binary_sensor/Wind Lull",
+  linkStale: "binary_sensor/Decoded Link Stale",
+  pressureStale: "binary_sensor/Pressure Input Stale",
+  pressureFallingFast: "binary_sensor/Pressure Falling Fast",
+  stormWatch: "binary_sensor/Storm Watch",
   lastSeen: "text_sensor/Last Seen",
   transmitter: "text_sensor/Transmitter ID",
   rawFrame: "text_sensor/Last Raw Frame",
@@ -48,6 +72,9 @@ let lastDataAt = null;
 let receiverUptime = null;
 let connectionMode = "";
 let connectionText = "";
+let deviceHistory = [];
+let deviceHistoryError = "";
+let deviceHistoryLoading = false;
 
 function byId(id) {
   return document.getElementById(id);
@@ -104,6 +131,11 @@ function unitFor(key, fallback) {
 
 function formatNumber(value, decimals = 1) {
   return Number.isFinite(value) ? value.toFixed(decimals) : "—";
+}
+
+function formatSigned(value, decimals = 1) {
+  if (!Number.isFinite(value)) return "—";
+  return `${value > 0 ? "+" : ""}${value.toFixed(decimals)}`;
 }
 
 function formatInteger(value) {
@@ -195,7 +227,14 @@ function sampleHistory() {
     rain: numberFor("rain"),
     uv: numberFor("uv"),
     illuminance: numberFor("illuminance"),
-    rssi: numberFor("rssi")
+    rssi: numberFor("rssi"),
+    rainRate: numberFor("rainRate5m"),
+    rainEvent: numberFor("rainEventTotal"),
+    windAverage: numberFor("windAverage"),
+    windGustFactor: numberFor("windGustFactor"),
+    pressure: numberFor("pressure"),
+    pressureTendency: numberFor("pressureTendency"),
+    frameLoss: numberFor("frameLoss")
   };
   const weatherKeys = ["temperature", "humidity", "dewPoint", "windSpeed", "windGust", "rain", "uv", "illuminance"];
   if (!weatherKeys.some(key => Number.isFinite(point[key]))) {
@@ -343,6 +382,24 @@ function rainDelta() {
   return last >= first ? { value: last - first, reset: false } : { value: null, reset: true };
 }
 
+async function fetchDeviceHistory() {
+  if (deviceHistoryLoading) return;
+  deviceHistoryLoading = true;
+  try {
+    const response = await fetch("/api/bresser/history?limit=288", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!data || !Array.isArray(data.samples)) throw new Error("Invalid history response");
+    deviceHistory = data.samples.filter(point => point && Number.isFinite(point.time));
+    deviceHistoryError = "";
+  } catch (error) {
+    deviceHistoryError = String(error && error.message ? error.message : error);
+  } finally {
+    deviceHistoryLoading = false;
+    queueRender();
+  }
+}
+
 function render() {
   const temperature = numberFor("temperature");
   const humidity = numberFor("humidity");
@@ -358,6 +415,19 @@ function render() {
   const frames = numberFor("frames");
   const online = boolFor("online");
   const batteryLow = boolFor("batteryLow");
+  const rainRate = numberFor("rainRate5m");
+  const rainRate1h = numberFor("rainRate1h");
+  const rainEvent = numberFor("rainEventTotal");
+  const windAverage = numberFor("windAverage");
+  const windGustMax = numberFor("windGustMax");
+  const gustFactor = numberFor("windGustFactor");
+  const frameLoss = numberFor("frameLoss");
+  const frameJitter = numberFor("frameJitter");
+  const pressure = numberFor("pressure");
+  const pressureRate = numberFor("pressureRate");
+  const pressureTendency = numberFor("pressureTendency");
+  const pressureStale = boolFor("pressureStale");
+  const linkStale = boolFor("linkStale");
   const heat = heatIndex(temperature, humidity);
 
   setText("connectionLast", lastDataAt ? `Updated ${formatTime(lastDataAt)}` : "Waiting for the first frame");
@@ -389,23 +459,52 @@ function render() {
   setText("signalUnit", unitFor("rssi", "dBm"));
   setText("signalQuality", signalQuality(rssi));
   setText("framesValue", formatInteger(frames));
+  setStatus("pressureState", pressureStale === null ? "—" : pressureStale ? "Stale" : "Fresh", pressureStale === null ? "" : pressureStale ? "warn" : "good");
+  setStatus("linkState", linkStale === null ? "—" : linkStale ? "Stale" : "Receiving", linkStale === null ? "" : linkStale ? "bad" : "good");
+  setText("rainRateValue", formatNumber(rainRate, 2));
+  setText("rainRateUnit", unitFor("rainRate5m", "mm/h"));
+  setText("rainRateFoot", Number.isFinite(rainRate1h) ? `1 h rate ${formatNumber(rainRate1h, 2)} mm/h` : "1 h rate needs five minutes of samples");
+  setText("windAverageValue", formatNumber(windAverage, 2));
+  setText("windAverageUnit", unitFor("windAverage", "m/s"));
+  setText("windAverageFoot", Number.isFinite(windGustMax) ? `10 min maximum gust ${formatNumber(windGustMax, 1)} m/s` : "10 min rolling window");
+  setText("gustFactorValue", formatNumber(gustFactor, 2));
+  setText("gustFactorFoot", "10 min maximum gust ÷ mean wind");
+  setText("frameLossValue", formatNumber(frameLoss, 1));
+  setText("frameLossUnit", unitFor("frameLoss", "%"));
+  setText("frameLossFoot", Number.isFinite(frameJitter) ? `Interval jitter ${formatNumber(frameJitter, 2)} s` : "Estimated from decoded 7-in-1 frames");
+  setText("pressureValue", formatNumber(pressure, 1));
+  setText("pressureUnit", unitFor("pressure", "hPa"));
+  setText("pressurePanelValue", formatNumber(pressure, 1));
+  setText("pressureTrendFoot", Number.isFinite(pressureTendency) ? `3 h tendency ${formatSigned(pressureTendency, 1)} hPa` : "3 h tendency needs fresh pressure history");
+  setText("pressurePanelTendency", Number.isFinite(pressureTendency)
+    ? `${formatSigned(pressureTendency, 1)} hPa over 3 h · ${formatSigned(pressureRate, 2)} hPa/h`
+    : "Waiting for at least two hours of fresh MQTT pressure samples");
+  const pressureBar = byId("pressureTrendBar");
+  if (pressureBar) pressureBar.style.width = Number.isFinite(pressureTendency) ? `${Math.max(0, Math.min(100, (pressureTendency + 6) / 12 * 100))}%` : "0%";
 
   const signalPercent = Number.isFinite(rssi) ? Math.max(0, Math.min(100, (rssi + 100) / 60 * 100)) : 0;
   const signalBar = byId("signalBar");
   if (signalBar) signalBar.style.width = `${signalPercent}%`;
 
-  renderCompass(windDirection);
+  renderCompass(windDirection, numberFor("windDirectionAverage"), numberFor("windGustFactor"));
   renderUv(uv);
-  renderRain(rain);
+  renderRain(rain, numberFor("rainRate5m"), numberFor("rainEventTotal"));
   renderDiagnostics();
-  renderAlerts({ temperature, windGust, uv, online, batteryLow });
+  renderAlerts({ temperature, windGust, uv, online, batteryLow, linkStale, pressureStale,
+    pressureFallingFast: boolFor("pressureFallingFast"), stormWatch: boolFor("stormWatch"),
+    rainActive: boolFor("rainActive"), windLull: boolFor("windLull") });
 
   setText("climateNow", `${formatNumber(temperature, 1)} / ${formatNumber(dewPoint, 1)} °C`);
   setText("windNow", `${formatNumber(windSpeed, 1)} / ${formatNumber(windGust, 1)} m/s`);
   setText("humidityNow", `${formatNumber(humidity, 0)} %`);
+  setText("pressureNow", `${formatNumber(pressure, 1)} hPa · ${formatSigned(pressureTendency, 1)} / 3 h`);
+  setText("rainHistoryNow", `${formatNumber(rainRate, 2)} mm/h · event ${formatNumber(rainEvent, 1)} mm`);
+  setText("deviceHistoryStatus", deviceHistoryError
+    ? `XIAO history unavailable: ${deviceHistoryError}`
+    : `${deviceHistory.length} five-minute aggregates stored on the XIAO`);
   setText("historyNote", history.length > 0
-    ? `${history.length} samples · browser-local only (max ${MAX_POINTS}); openHAB for long-term history`
-    : "Charts begin with the first received frame · browser-local only; openHAB for long-term history");
+    ? `${history.length} samples in this browser · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`
+    : `Charts begin with real samples · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`);
   drawChart(byId("climateChart"), [
     { key: "temperature", color: "#55d6e8" },
     { key: "dewPoint", color: "#c5a3ff" }
@@ -417,13 +516,22 @@ function render() {
   drawChart(byId("humidityChart"), [
     { key: "humidity", color: "#72e0b1" }
   ], { unit: "%", empty: "Waiting for humidity samples" });
+  drawChart(byId("pressureChart"), [
+    { key: "pressure", color: "#c5a3ff" }
+  ], { unit: "hPa", empty: "Waiting for XIAO pressure aggregates" }, deviceHistory);
+  drawChart(byId("rainHistoryChart"), [
+    { key: "rain", color: "#55d6e8" }
+  ], { unit: "mm / 5 min", empty: "Waiting for XIAO rain aggregates" }, deviceHistory);
 }
 
-function renderCompass(direction) {
+function renderCompass(direction, averageDirection, gustFactor) {
   const valid = Number.isFinite(direction);
   const normalized = valid ? ((direction % 360) + 360) % 360 : 0;
   setText("compassDirection", valid ? windCardinal(normalized) : "—");
   setText("compassDegrees", valid ? `${formatNumber(normalized, 0)}° · reported direction` : "Waiting for direction");
+  setText("compassAverage", Number.isFinite(averageDirection)
+    ? `10 min circular mean ${formatNumber(averageDirection, 0)}° · gust factor ${formatNumber(gustFactor, 2)}`
+    : "10 min circular mean and gust factor need more samples");
   const arrow = byId("compassArrow");
   if (arrow) arrow.style.transform = `rotate(${normalized}deg)`;
 }
@@ -436,8 +544,9 @@ function renderUv(uv) {
   setText("uvCategory", valid ? `${uvCategory(uv)} exposure` : "Waiting for UV data");
 }
 
-function renderRain() {
-  setText("rainPanelValue", formatNumber(numberFor("rain"), 1));
+function renderRain(rain, rate, eventTotal) {
+  setText("rainPanelValue", formatNumber(rain, 1));
+  setText("rainAnalytics", `${formatNumber(rate, 2)} mm/h over 5 min · event ${formatNumber(eventTotal, 1)} mm · ${boolFor("rainActive") ? "rain active" : "no active event"}`);
   setText("rainPanelUnit", unitFor("rain", "mm"));
   const delta = rainDelta();
   if (delta.reset) {
@@ -458,6 +567,11 @@ function renderDiagnostics() {
   setText("diagnosticTransmitter", textFor("transmitter"));
   setText("diagnosticLastSeen", textFor("lastSeen"));
   setText("diagnosticUnknown", textFor("unknownDevices"));
+  setText("diagnosticDecoded", formatInteger(numberFor("decodedFrames")));
+  setText("diagnosticLoss", Number.isFinite(numberFor("frameLoss")) ? `${formatNumber(numberFor("frameLoss"), 1)} %` : "—");
+  setText("diagnosticJitter", Number.isFinite(numberFor("frameJitter")) ? `${formatNumber(numberFor("frameJitter"), 2)} s` : "—");
+  setText("diagnosticPressure", Number.isFinite(numberFor("pressureTendency")) ? `${formatSigned(numberFor("pressureTendency"), 1)} hPa / 3 h` : "—");
+  setText("diagnosticHistory", `${formatInteger(numberFor("historyRaw"))} raw · ${formatInteger(numberFor("historyAggregate"))} aggregates`);
   setText("rawFrame", textFor("rawFrame"));
 }
 
@@ -467,6 +581,12 @@ function renderAlerts(values) {
   const alerts = [];
   if (values.online === false) alerts.push(["danger", "Outdoor sensor is reported offline. Check RF reception and power."]);
   if (values.batteryLow === true) alerts.push(["warning", "Outdoor sensor battery is low."]);
+  if (values.linkStale === true) alerts.push(["danger", "Decoded 7-in-1 frames are stale. Check RF reception and transmitter filtering."]);
+  if (values.pressureStale === true) alerts.push(["warning", "Pressure input is missing or stale. Tendency and storm watch are disabled."]);
+  if (values.pressureFallingFast === true) alerts.push(["warning", "Pressure is falling at least 3 hPa over the estimated 3 h tendency."]);
+  if (values.stormWatch === true) alerts.push(["danger", "Experimental storm watch: falling pressure plus gust or rain confirmation. Not an official warning."]);
+  if (values.rainActive === true) alerts.push(["info", "Rain event is active on the receiver."]);
+  if (values.windLull === true) alerts.push(["info", "Wind lull detected against the recent five-minute mean."]);
   if (Number.isFinite(values.temperature) && values.temperature <= 2) alerts.push(["info", "Frost possible · temperature is at or below 2 °C."]);
   if (Number.isFinite(values.windGust) && values.windGust >= 10.8) alerts.push(["warning", "Strong gusts · Beaufort 6 or higher."]);
   if (Number.isFinite(values.uv) && values.uv >= 6) alerts.push(["warning", `UV exposure is ${uvCategory(values.uv).toLowerCase()}.`]);
@@ -510,12 +630,12 @@ function drawEmpty(canvas, message) {
   context.fillText(message, width / 2, height / 2);
 }
 
-function drawChart(canvas, series, options) {
+function drawChart(canvas, series, options, sourcePoints = history) {
   if (!canvas) return;
   const cutoff = selectedRange === 0 ? 0 : Date.now() - selectedRange;
-  const points = history.filter(point => point.time >= cutoff && series.some(item => Number.isFinite(point[item.key])));
+  const points = sourcePoints.filter(point => point.time >= cutoff && series.some(item => Number.isFinite(point[item.key])));
   if (points.length === 0) {
-    drawEmpty(canvas, history.length === 0 ? options.empty : "No samples in this range");
+    drawEmpty(canvas, sourcePoints.length === 0 ? options.empty : "No samples in this range");
     return;
   }
   const prepared = prepareCanvas(canvas);
@@ -649,7 +769,7 @@ function bootstrap() {
       <div>
         <div class="eyebrow">Local weather station · 868.3 MHz</div>
         <h1>Bresser <span>7-in-1</span></h1>
-        <p class="subtitle">Live conditions, RF health and browser-local trends from your XIAO receiver. No cloud, no external dashboard service.</p>
+        <p class="subtitle">Live conditions, on-device analytics, RF health and local trends from your XIAO receiver. No cloud or external dashboard service.</p>
       </div>
       <div class="connection" aria-live="polite">
         <span id="connectionDot" class="connection-dot"></span>
@@ -663,6 +783,8 @@ function bootstrap() {
       <div class="status-item"><span class="status-label">Battery</span><strong id="batteryState">—</strong></div>
       <div class="status-item"><span class="status-label">Last seen</span><strong id="lastSeenState">—</strong></div>
       <div class="status-item"><span class="status-label">Transmitter</span><strong id="transmitterState">—</strong></div>
+      <div class="status-item"><span class="status-label">Pressure input</span><strong id="pressureState">—</strong></div>
+      <div class="status-item"><span class="status-label">Decoded link</span><strong id="linkState">—</strong></div>
     </section>
 
     <section class="metrics-grid" aria-label="Current weather measurements">
@@ -720,7 +842,32 @@ function bootstrap() {
       <article class="metric" style="--accent: var(--green)">
         <div class="metric-head"><span>Frames received</span><span class="metric-icon">◎</span></div>
         <div class="metric-value"><span id="framesValue">—</span><span class="metric-unit">frames</span></div>
-        <div class="metric-foot">Since receiver boot</div>
+        <div class="metric-foot">Raw 868 MHz packets since boot</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)">
+        <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">🌦️</span></div>
+        <div class="metric-value"><span id="rainRateValue">—</span><span id="rainRateUnit" class="metric-unit">mm/h</span></div>
+        <div id="rainRateFoot" class="metric-foot">Rolling counter deltas</div>
+      </article>
+      <article class="metric" style="--accent: var(--blue)">
+        <div class="metric-head"><span>Wind mean 10 min</span><span class="metric-icon">💨</span></div>
+        <div class="metric-value"><span id="windAverageValue">—</span><span id="windAverageUnit" class="metric-unit">m/s</span></div>
+        <div id="windAverageFoot" class="metric-foot">Rolling window</div>
+      </article>
+      <article class="metric" style="--accent: var(--amber)">
+        <div class="metric-head"><span>Gust factor</span><span class="metric-icon">≋</span></div>
+        <div class="metric-value"><span id="gustFactorValue">—</span><span class="metric-unit">ratio</span></div>
+        <div id="gustFactorFoot" class="metric-foot">Maximum gust ÷ mean wind</div>
+      </article>
+      <article class="metric" style="--accent: var(--green)">
+        <div class="metric-head"><span>Estimated frame loss</span><span class="metric-icon">📉</span></div>
+        <div class="metric-value"><span id="frameLossValue">—</span><span id="frameLossUnit" class="metric-unit">%</span></div>
+        <div id="frameLossFoot" class="metric-foot">Decoded frames only</div>
+      </article>
+      <article class="metric" style="--accent: var(--purple)">
+        <div class="metric-head"><span>Pressure</span><span class="metric-icon">◉</span></div>
+        <div class="metric-value"><span id="pressureValue">—</span><span id="pressureUnit" class="metric-unit">hPa</span></div>
+        <div id="pressureTrendFoot" class="metric-foot">Selected source via openHAB MQTT</div>
       </article>
     </section>
 
@@ -744,6 +891,7 @@ function bootstrap() {
             <strong id="compassDirection" class="compass-direction">—</strong>
             <span id="compassDegrees" class="compass-degrees">Waiting for direction</span>
             <span class="compass-caption">Direction reported by the outdoor station</span>
+            <span id="compassAverage" class="compass-caption">10 min circular mean and gust factor need more samples</span>
           </div>
         </div>
       </article>
@@ -755,11 +903,19 @@ function bootstrap() {
         <p id="uvCategory" class="uv-category">Waiting for UV data</p>
       </article>
       <article class="panel">
-        <div class="panel-heading"><h2>Rain monitor</h2><span>cumulative counter</span></div>
+        <div class="panel-heading"><h2>Rain monitor</h2><span>rate · event · counter</span></div>
         <div class="rain-value"><strong id="rainPanelValue">—</strong><span id="rainPanelUnit">mm</span></div>
+        <p id="rainAnalytics" class="rain-delta">Waiting for rain counter samples</p>
         <p id="rainDelta" class="rain-delta">Session delta appears after two rain samples</p>
         <div class="mini-meter"><span style="width: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan))"></span></div>
         <div class="meter-caption"><span>Counter</span><span>openHAB → totals &amp; history</span></div>
+      </article>
+      <article class="panel">
+        <div class="panel-heading"><h2>Pressure &amp; tendency</h2><span>openHAB → MQTT</span></div>
+        <div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div>
+        <p id="pressurePanelTendency" class="rain-delta">Waiting for fresh pressure history</p>
+        <div class="mini-meter"><span id="pressureTrendBar"></span></div>
+        <div class="meter-caption"><span>−6 hPa</span><span>3 h regression · +6 hPa</span></div>
       </article>
     </section>
 
@@ -788,8 +944,19 @@ function bootstrap() {
           <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--green)"></span>Humidity</span></div>
           <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
         </article>
+        <article class="chart-card">
+          <div class="chart-heading"><h3>Pressure · XIAO 5 min aggregates</h3><span id="pressureNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--purple)"></span>Pressure</span></div>
+          <canvas id="pressureChart" role="img" aria-label="Pressure history from the XIAO"></canvas>
+        </article>
+        <article class="chart-card">
+          <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Rain per bucket</span></div>
+          <canvas id="rainHistoryChart" role="img" aria-label="Rain history from the XIAO"></canvas>
+        </article>
       </div>
-      <p id="historyNote" class="chart-footnote">History is stored only in this browser (maximum 720 samples, about 2.4 hours at one frame per 12 seconds). Use openHAB persistence for long-term charts and alerts.</p>
+      <p id="deviceHistoryStatus" class="chart-footnote">Loading XIAO history…</p>
+      <p id="historyNote" class="chart-footnote">Browser charts hold up to 720 real samples; the XIAO keeps bounded raw and five-minute buffers. Use openHAB persistence for long-term charts and alerts.</p>
     </section>
 
     <section class="bottom-grid">
@@ -807,18 +974,25 @@ function bootstrap() {
           <div><dt>Transmitter ID</dt><dd id="diagnosticTransmitter">—</dd></div>
           <div><dt>Last seen</dt><dd id="diagnosticLastSeen">—</dd></div>
           <div><dt>Unknown devices</dt><dd id="diagnosticUnknown">—</dd></div>
+          <div><dt>Decoded frames</dt><dd id="diagnosticDecoded">—</dd></div>
+          <div><dt>Estimated loss</dt><dd id="diagnosticLoss">—</dd></div>
+          <div><dt>Interval jitter</dt><dd id="diagnosticJitter">—</dd></div>
+          <div><dt>Pressure tendency</dt><dd id="diagnosticPressure">—</dd></div>
+          <div><dt>XIAO history</dt><dd id="diagnosticHistory">—</dd></div>
         </dl>
         <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
         <button id="clearHistory" class="clear-button" type="button">Clear browser history</button>
       </article>
     </section>
 
-    <footer class="footer"><span>ESPHome web server · local CSS/JS · SSE + REST fallback</span><span>Long-term dashboards, persistence and automations: openHAB Main UI</span></footer>
+    <footer class="footer"><span>ESPHome · local CSS/JS · SSE + REST · /api/bresser/history</span><span>Long-term persistence and automations: openHAB Main UI</span></footer>
   `;
   document.body.appendChild(root);
   document.title = "Bresser dashboard · Live";
   bindControls();
   connectEvents();
+  fetchDeviceHistory();
+  setInterval(fetchDeviceHistory, 60000);
   setTimeout(() => {
     if (state.size === 0) pollAll();
   }, 1800);

@@ -7,9 +7,9 @@
 2. Install ESPHome **2026.10 or newer** (validated with 2026.12.3), e.g. `pip install esphome` or the
    ESPHome dashboard add-on.
 3. Copy `esphome/bresser-xiao-esp32s3.yaml`, `esphome/secrets.yaml.example`, and the complete
-   `esphome/web/` **and `esphome/vendor/`** directories into the ESPHome config directory, preserving
-   the relative paths. Rename the example to `secrets.yaml` and fill in Wi-Fi, API key and OTA
-   password. The decoder is loaded locally; no GitHub component fetch is required.
+   `esphome/includes/`, `esphome/web/` **and `esphome/vendor/`** directories into the ESPHome config
+   directory, preserving relative paths. Rename the example to `secrets.yaml` and fill in Wi-Fi, API,
+   OTA, and MQTT values. The decoder and analytics are loaded locally; no GitHub fetch is required.
 4. Flash via USB (`esphome run bresser-xiao-esp32s3.yaml --device /dev/ttyUSBx` or the dashboard).
    **This replaces the Meshtastic firmware** (reflashable later).
 5. Watch the logs. Expected: a `radio` hex dump and a decoded Bresser frame roughly **every 12 s**
@@ -22,14 +22,15 @@
 7. openHAB **5.3**: install/update the **ESPHome binding from the Community Marketplace** — use a
    build compiled for 5.3 (runtime is now Karaf 4.5 / Jetty 12 / Jakarta EE 10, Java 21; see `08`).
    Add the device with its IP, port **6053** and the API encryption key; channels are created
-   automatically. Fallback for older openHAB: add ESPHome `mqtt:` and use the MQTT binding.
+   automatically. MQTT is additionally enabled for the selected pressure input; see step 9 and `12`.
 8. Open the **Bresser dashboard** (`http://<device-ip>/`) and the ESPHome dashboard; verify live
-   cards, dew point/Beaufort values, the wind compass, raw-frame diagnostics, and that the charts
-   begin recording real samples. Browser history is local to that browser; use openHAB for long-term
-   trends.
-9. Optional afterwards: enable the prepared OLED package (`esphome/optional/oled-ssd1306.yaml`)
-   once the display arrives; alert automations and dashboards (see `09`/`10`). Pressure/tendency
-   comes from your existing BME680 nodes in openHAB — no extra hardware on the XIAO.
+   cards, dew point/Beaufort values, rain/wind analytics, the wind compass, raw-frame diagnostics,
+   and real browser/XIAO charts. Browser history is local to that browser; XIAO RAM history clears on
+   reboot; use openHAB for long-term trends.
+9. Configure one pressure source with `openhab/bresser-pressure.items` and
+   `openhab/bresser-pressure.rules`, then verify MQTT delivery, freshness, and tendency. Use the
+   local BME68x source by default or OpenWeatherMap as the optional fallback; full instructions are
+   in `12-analytics-and-pressure.md`. Enable the prepared OLED package later if desired.
 
 ## Open questions
 
@@ -38,7 +39,8 @@
   OLED is a **later, optional purchase** (package prepared).
 - Wi-Fi coverage and a USB power outlet in the room directly under the roof sensor?
 - Exact XIAO kit revision; outdoor sensor **part number** from its label (7803200/7803300/7803210…).
-- Which brainstormed features to implement first (see `06` and the session-3 feature brainstorm)?
+- **Answered in session 10:** rolling rain/wind/RF analytics, bounded device history, and selectable
+  BME68x/OpenWeatherMap pressure input are implemented; physical validation is next.
 
 ## Decision log
 
@@ -78,5 +80,11 @@
   the upstream GPL-3.0 license, Christian W. Zuckschwerdt/rtl_433 GPL-2.0-or-later notice, complete
   GPL-2.0 text, tests and attribution in `THIRD_PARTY_NOTICES.md`. All **1556/1556** golden vectors
   pass; local config validation performs no GitHub clone.
+- **Session 10:** added a host-tested local C++ analytics engine, native ESPHome entities, bounded
+  raw/five-minute history with a same-origin JSON endpoint, and an expanded Bresser dashboard. Pressure
+  can come from one selected BME680/BME688/BME690 node or OpenWeatherMap through openHAB and MQTT;
+  native API remains enabled. Dashboard assets were renamed `bresser-dashboard.css` and
+  `bresser-dashboard.js` for multi-node clarity. Experimental storm watch and openHAB rule templates
+  are included, with hardware/broker/openHAB validation explicitly pending.
 - **Pending:** hardware bring-up (flash, RF reception through the roof, GPIO38/RXEN check), Wi-Fi
   at the spot, base/sensor part numbers, and optionally a design for the dedicated DIY node (`11`).

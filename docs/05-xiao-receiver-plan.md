@@ -58,6 +58,12 @@ Sources: Meshtastic `seeed_xiao_s3` variant, Seeed B2B documentation,
   under `esphome/vendor/`; the active YAML uses its local component path without a GitHub clone.
   Upstream golden tests pass **1556/1556**. GPL-3.0, rtl_433 GPL-2.0-or-later, license texts and
   attribution are preserved in `THIRD_PARTY_NOTICES.md` and the snapshot.
+- **Session 10 (analytics + pressure + expanded dashboard):** base and OLED-inclusive configs **valid**
+  on ESPHome 2026.12.3; final full compile **SUCCESS** on ESP-IDF 6.1.1 — flash **55.5%
+  (1018207 / 1835008 bytes)**, RAM **48.0% (163879 / 341760 bytes)**, with **45%** of the smallest app
+  partition free. Host analytics tests and ASan/UBSan pass, including wrapped-ring JSON. Dashboard
+  SSE/REST/raw-only regressions and simulated analytics/history checks pass. Generated HTML uses only
+  local `/0.css` and `/0.js`; the history handler and MQTT pressure topic are present.
 - **Not yet verified on hardware:** RF reception through the roof, GPIO38/RXEN behaviour, TCXO settings,
   and dashboard rendering on the physical receiver.
 
