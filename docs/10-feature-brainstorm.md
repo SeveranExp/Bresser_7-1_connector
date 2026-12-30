@@ -22,7 +22,7 @@ already, 📦 prepared but disabled, 💡 idea.
 
 | Feature | Effort | Status | Note |
 |---|---|---|---|
-| Persistence + Grafana dashboards | M | 📦 | `09-visualization.md` + dashboard JSON ready to import |
+| History charts via openHAB built-in persistence + Main UI widgets | S | 📦 | `09-visualization.md` + `openhab/mainui-bresser-widget.yaml` |
 | Storm alert from **existing BME680 pressure tendency** (3 h drop) + gust threshold | S | 💡 | No new hardware; combines two data sources |
 | Frost/ice warning, heavy-rain alert, UV exposure warning, sensor-battery-low notification | S | 💡 | Rules on the received entities |
 | Receiver offline / stale-data alert (`online`, `last_seen`, frame rate) | S | 💡 | Distinguishes "no wind" from "no reception" |
@@ -31,7 +31,7 @@ already, 📦 prepared but disabled, 💡 idea.
 | Optional publishing to WeatherUnderground/AWEKAS | S | 💡 | Opt-in only; local-first remains the default |
 | **Voice weather briefing** via openHAB 5.3 voice features + ESPHome Voice satellite | M | 💡 | "Good morning" report from our own sensor data |
 | **LLM/MCP queries**: "How is the weather at home?" answered from live items (ChatGPT binding/Ollama, MCP add-on) | M | 💡 | 5.2/5.3 features; keep it read-only |
-| Wind rose / direction history visualization | M | 💡 | Grafana plugin or Main UI widget |
+| Wind rose / direction history visualization | M | 💡 | Custom Main UI widget |
 
 ## C. Future hardware
 
@@ -39,14 +39,17 @@ already, 📦 prepared but disabled, 💡 idea.
 |---|---|---|---|
 | SSD1306 OLED | S | 📦 | Package ready |
 | Additional Bresser sensors: soil moisture (7009972), pool/spa thermometer, extra thermo-hygro channels | M | 💡 | Station supports up to 3 extras; **verify decoder support** (6-in-1 protocol) before buying |
-| Bresser lightning sensor (7009976) | M | 💡 | Decoder support in the chosen component must be verified first |
+| Bresser lightning sensor (7009976) | M | 📦 | **User priority (session 6)** — protocol + integration options evaluated in `11` (fork vs second receiver) |
 | Second receiver (redundancy / RSSI comparison / different room) | S | 💡 | Same YAML, different name; useful to validate reception through the roof |
 | Battery-powered receiver with own solar | L | 💡 | Only if USB is impossible; XIAO ESP32-S3 has **no battery-sense GPIO** → external divider on an ADC pin; see power arguments in `05` |
+| Larger / adjustable solar panel for the outdoor sensor | M | 💡 | Official 7803210 / 15657 / 9-in-1 vs third-party panel — evaluation in `11` |
 
-## D. Visualization / integration (details in `09`)
+## D. Visualization / integration (details in `09`) — route decided in session 5
 
-- Grafana + InfluxDB dashboard (JSON included) — the "techy ops" look with history.
-- ESPHome web page — live values + raw frame hex, zero extra infrastructure.
-- openHAB Main UI widgets — alerts and control next to the rest of the home.
+- ESPHome web page — live values + raw frame hex, zero extra infrastructure. **Chosen.**
+- openHAB Main UI widgets — labels, gauges, analysis windows and charts via **built-in persistence**.
+  **Chosen.** Template: `openhab/mainui-bresser-widget.yaml`.
+- Grafana/InfluxDB — **removed** per user decision (openHAB dashboards + built-in persistence suffice).
 - Optional: RTL-SDR + rtl_433 as an independent second receiver for spectrum/protocol analysis
   (the SX1262 cannot do waterfall/spectrum views).
+- Station upgrades (extra sensors, bigger solar panel): evaluation in `11-sensor-and-solar-upgrades.md`.

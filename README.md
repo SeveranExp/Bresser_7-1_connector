@@ -45,8 +45,8 @@ flowchart LR
 against rtl_433), and published as ordinary ESPHome entities — temperature, humidity, wind
 speed/gust/direction, rain, UV, illuminance, RSSI, battery, online status — plus derived **dew point**
 and **Beaufort** values computed on the device. Raw **sniffing diagnostics** — frame counter,
-last raw frame as hex, RSSI — are exposed as entities for RF analysis, and a ready-to-import
-**Grafana dashboard** (`dashboards/`) turns the history into a techy ops-style view.
+last raw frame as hex, RSSI — are exposed as entities for RF analysis, and history charts run on **openHAB's built-in persistence** with a ready-made **Main UI widget**
+(`openhab/mainui-bresser-widget.yaml`) — no Grafana needed.
 
 ## ⚡ Quick start
 
@@ -69,11 +69,13 @@ last raw frame as hex, RSSI — are exposed as entities for RF analysis, and a r
 - [x] ESPHome configuration written and **validated** (`esphome config`, ESPHome 2026.12.3)
 - [x] Optional OLED package prepared and config-validated
 - [x] 868 MHz sniffing diagnostics (raw frame hex + frame counter) added
-- [x] Grafana dashboard JSON + visualization guide (`09`) + feature catalog (`10`)
+- [x] Visualization guide (`09`) + Main UI widget template + feature catalog (`10`)
+- [x] Sensor & solar upgrade evaluation (`11`)
+- [x] Lightning detector (7009976) protocol + integration options evaluated (`11`) — user priority
 - [x] openHAB **5.3** release notes reviewed; binding requirements documented
 - [x] Full firmware **compile** (ESPHome 2026.12.3 / ESP-IDF 6.1.1 — factory + OTA images built)
 - [ ] Flash on the real XIAO + RF reception test + openHAB binding setup
-- [ ] Optional: OLED display, alert automations, Grafana dashboards
+- [ ] Optional: OLED display, alert automations, Main UI dashboard pages
 
 ## 📚 Documentation
 
@@ -87,11 +89,11 @@ last raw frame as hex, RSSI — are exposed as entities for RF analysis, and a r
 | [06-local-web-page.md](docs/06-local-web-page.md) | Local web UI and derived/computed values (current + backlog) |
 | [07-next-steps.md](docs/07-next-steps.md) | Bring-up checklist, open questions, decision log |
 | [08-esphome-integration.md](docs/08-esphome-integration.md) | **Current approach:** ESPHome component, radio settings, openHAB binding |
-| [09-visualization.md](docs/09-visualization.md) | Techy dashboards: Grafana/InfluxDB via openHAB persistence + dashboard JSON |
+| [09-visualization.md](docs/09-visualization.md) | ESPHome web page + openHAB Main UI widgets (built-in persistence) |
 | [10-feature-brainstorm.md](docs/10-feature-brainstorm.md) | Feature catalog: sniffing value, alerts, automations, voice/LLM |
+| [11-sensor-and-solar-upgrades.md](docs/11-sensor-and-solar-upgrades.md) | Extra sensors (decoder support matrix), **lightning detector integration options**, bigger solar panel |
 | [esphome/](esphome/) | Ready-to-flash YAML + secrets example + optional OLED package |
-| [dashboards/](dashboards/) | Ready-to-import Grafana dashboard (15 panels) |
-| [openhab/](openhab/) | openHAB persistence example (InfluxDB) |
+| [openhab/](openhab/) | Main UI widget template for the station |
 
 ## 🧭 Key recommendations
 
@@ -100,6 +102,8 @@ last raw frame as hex, RSSI — are exposed as entities for RF analysis, and a r
   warranty; see `05`).
 - **ESPHome firmware** (session 2 decision) instead of a plain Arduino sketch: dashboard integration,
   native API for openHAB, local web page, YAML-only derived values.
+- **Visualization** (session 5 decision): ESPHome web page for live/raw data + openHAB Main UI
+  widgets with built-in persistence — no Grafana/InfluxDB.
 - **Reuse the validated decoder component** rather than writing a new one; fork/vendor it later only
   if custom decoder behaviour is needed (GPL-3.0).
 
