@@ -8,8 +8,8 @@
 # known-good for Bresser frames; pins are for the XIAO ESP32-S3 + Wio-SX1262 kit
 # (from Meshtastic's seeed_xiao_s3 variant and Seeed's B2B documentation).
 #
-# Data paths: native API -> openHAB ESPHome binding (port 6053), local web page
-# on port 80, ESPHome dashboard (logs/OTA). MQTT can be added if needed.
+# Data paths: native API -> openHAB ESPHome binding (port 6053), custom local
+# dashboard on port 80, ESPHome dashboard (logs/OTA). MQTT can be added if needed.
 
 substitutions:
   name: bresser-receiver
@@ -58,9 +58,14 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# Local web page with all entities (the "own dashboard" idea, no custom code).
 web_server:
   port: 80
+  version: 2
+  css_url: ""
+  js_url: ""
+  css_include: web/dashboard.css
+  js_include: web/dashboard.js
+  local: false
 
 # Wall-clock time for the `last_seen` entity (SNTP; no Home Assistant needed).
 time:
