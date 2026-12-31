@@ -1,0 +1,49 @@
+// openHAB DSL rule — publish cloud cover to the Bresser receiver over MQTT.
+// Drop into conf/rules/bresser-cloud-cover.rules (openHAB 5.x).
+//
+// REPLACE CloudCoverItem with your item name, e.g. Master_bedroom_CloudCover
+// (OpenWeatherMap "Cloudiness" channel or any 0-100 % item).
+// Cron every 30 min: well inside the receiver's 90-minute staleness window.
+// The receiver ignores NaN / out-of-range (0..100) values, same as pressure.
+
+rule "Bresser cloud cover -> MQTT (every 30 min)"
+when
+    Time cron "0 */30 * * * ?"
+then
+    val logName = "BresserCloudCoverMQTT"
+    val numericState = CloudCoverItem.state
+    var pct = Double.NaN
+
+    if (numericState instanceof QuantityType) {
+        val converted = (numericState as QuantityType).toUnit("%")
+        if (converted !== null) {
+            pct = converted.doubleValue
+        } else {
+            // some bindings expose cloud cover as a plain percent QuantityType without unit
+            pct = (numericState as QuantityType).doubleValue
+        }
+    } else if (numericState instanceof Number) {
+        pct = (numericState as Number).doubleValue
+    } else {
+        logWarn(logName, "CloudCoverItem has an invalid or uninitialized state: {}", numericState)
+    }
+
+    if (!Double.isNaN(pct)) {
+        if (pct >= 0.0 && pct <= 100.0) {
+            val mqttActions = getActions("mqtt", "mqtt:broker:c05a75cd")
+            if (mqttActions !== null) {
+                val payload = String.format(java.util.Locale.ROOT, "%.1f", pct)
+                try {
+                    mqttActions.publishMQTT("openhab/bresser/cloud_cover", payload, true)
+                    logInfo(logName, "Successfully published {} % to openhab/bresser/cloud_cover", payload)
+                } catch (Exception e) {
+                    logError(logName, "Error publishing to MQTT: {}", e.message)
+                }
+            } else {
+                logError(logName, "MQTT broker action 'mqtt:broker:c05a75cd' is null. Check if the broker Thing is online.")
+            }
+        } else {
+            logWarn(logName, "Cloud cover {} % is out of valid range (0.0 - 100.0). Skipping publish.", pct)
+        }
+    }
+end
