@@ -10,12 +10,12 @@ html[data-theme="light"] {
   --line-strong: #A9B6C0;
   --text: #16202A;
   --muted: #44566A;
-  --faint: #5A6B7C;
+  --faint: #4E5D6E;
   --cyan: #0B7285;
-  --ice: #0C8599;
-  --amber: #B45309;
-  --orange: #C2410C;
-  --emerald: #047857;
+  --ice: #096B7A;
+  --amber: #A34A08;
+  --orange: #B03A0A;
+  --emerald: #036B4E;
   --crimson: #BE123C;
   --neutral: #475569;
 }
@@ -1807,4 +1807,112 @@ body.compact .panel-heading {
 
 body.compact .hero-instrument {
   padding: 10px 12px;
+}
+
+/* ------------------------------------------------------------------ */
+/* v3 readability: grouped current conditions, topbar theme toggle,   */
+/* collapsible diagnostics, larger hero type, calmer section rhythm.  */
+/* ------------------------------------------------------------------ */
+
+.theme-toggle {
+  min-width: 44px;
+  width: 44px;
+  padding: 7px 0;
+  font-size: 16px;
+  line-height: 1;
+  text-transform: none;
+  border-radius: 6px;
+}
+
+/* Current conditions become labeled category groups instead of 19 flat tiles. */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.metric-group {
+  display: block;
+}
+
+.metric-group-title {
+  margin: 2px 2px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.metric-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Bigger, calmer hero numerals for at-a-glance reading. */
+.hero-temperature-row strong {
+  font-size: clamp(48px, 6vw, 84px);
+}
+
+.hero-primary-readout strong {
+  font-size: clamp(30px, 3.4vw, 40px);
+}
+
+.hero-instrument {
+  padding: 14px 16px;
+}
+
+/* Collapsible receiver diagnostics: alerts stay visible, RF detail tucks away. */
+.diagnostics-details > summary {
+  min-height: 44px;
+  padding: 8px 4px;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+
+.diagnostics-details > summary::before {
+  content: "▸ ";
+  color: var(--cyan);
+}
+
+.diagnostics-details[open] > summary::before {
+  content: "▾ ";
+}
+
+.diagnostics-details > summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Softer cards and clearer section rhythm. */
+.app-shell {
+  padding: 22px;
+}
+
+.metric,
+.panel,
+.chart-card,
+.hero-instrument {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.metric {
+  border-top: 2px solid var(--accent, var(--line-strong));
+}
+
+.section-title {
+  font-size: 15px;
+  letter-spacing: .02em;
+}
+
+.section-kicker {
+  color: var(--faint);
 }

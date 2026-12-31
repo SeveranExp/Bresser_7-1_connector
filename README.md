@@ -86,14 +86,20 @@ layout with representative data. It renders the same CSS/JS/DOM as the firmware 
 labeled **Mockup**, makes zero network requests, and never changes device or browser weather-history data.
 Layout preferences are saved separately in the same browser for design review.
 
-| Rendered overview | Rendered trends | Rendered diagnostics |
+| Rendered overview (night) | Rendered trends (night) | Rendered diagnostics (night) |
 |---|---|---|
-| [1680 × 1050](docs/images/bresser-dashboard-mockup-overview.png) | [1676 × 1471](docs/images/bresser-dashboard-mockup-trends.png) | [1676 × 856](docs/images/bresser-dashboard-mockup-diagnostics.png) |
+| [1440 × 2523](docs/images/bresser-dashboard-mockup-overview-dark.png) | [1440 × 1376](docs/images/bresser-dashboard-mockup-trends-dark.png) | [1440 × 205](docs/images/bresser-dashboard-mockup-diagnostics-dark.png) |
 
-[Open the full-page rendered capture (1680 × 4467)](docs/images/bresser-dashboard-mockup-full.png):
+| Rendered overview (day) | Rendered trends (day) | Rendered diagnostics (day) |
+|---|---|---|
+| [1440 × 2523](docs/images/bresser-dashboard-mockup-overview-light.png) | [1440 × 1376](docs/images/bresser-dashboard-mockup-trends-light.png) | [1440 × 205](docs/images/bresser-dashboard-mockup-diagnostics-light.png) |
+
+Day/night theme toggles from the ☀️ button in the topbar (also in Settings → Theme: dark / light / auto); both palettes pass WCAG AA contrast. Current conditions are grouped into labeled categories and receiver diagnostics collapse behind “Show all signal & decoder details”.
+
+[Open the full-page rendered capture, night theme (1440 × 4267)](docs/images/bresser-dashboard-mockup-full-dark.png) or [day theme (1440 × 4267)](docs/images/bresser-dashboard-mockup-full-light.png):
 
 <p align="center">
-  <img src="docs/images/bresser-dashboard-mockup-full.png" alt="Bresser dashboard — full-page capture of the live receiver UI" width="1000"/>
+  <img src="docs/images/bresser-dashboard-mockup-full-dark.png" alt="Bresser dashboard — full-page capture of the live receiver UI, night theme" width="1000"/>
 </p>
 
 ## 🚀 Quick start

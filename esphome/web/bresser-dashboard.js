@@ -82,7 +82,7 @@ const STORAGE_KEY = "bresser-weather-dashboard-history-v1";
 const LAYOUT_STORAGE_KEY = "bresser-weather-dashboard-layout-v1";
 // Bump on every dashboard change; shown in the footer and settings panel so you can
 // confirm which build a flashed receiver is actually serving.
-const DASHBOARD_VERSION = "2.0.0";
+const DASHBOARD_VERSION = "3.0.0";
 const LAYOUT_SECTION_DEFAULTS = Object.freeze([
   { id: "status", title: "Station status", selector: ".status-strip" },
   { id: "current", title: "Current conditions", selector: ".metrics-grid" },
@@ -217,6 +217,11 @@ function applyTheme() {
   queueRender();
 }
 
+function syncThemeToggle() {
+  const toggle = byId("themeToggle");
+  if (toggle) toggle.textContent = resolvedTheme() === "light" ? "🌙" : "☀️";
+}
+
 const HIDEABLES = Object.freeze([
   { label: "Section · Station status", selector: '[data-section="status"]' },
   { label: "Section · Current conditions", selector: '[data-section="current"]' },
@@ -253,6 +258,7 @@ function applyHidden() {
 
 function applyPrefs() {
   applyTheme();
+  syncThemeToggle();
   selectedRange = Number.isFinite(prefs.range) ? prefs.range : 60 * 60 * 1000;
   document.querySelectorAll("[data-range]").forEach(button => {
     button.classList.toggle("active", Number(button.dataset.range) === selectedRange);
@@ -2051,6 +2057,18 @@ function enhanceLayout() {
   }
 
   byId("layoutEdit").addEventListener("click", () => setLayoutEditing(!layoutEditing));
+  const themeToggle = byId("themeToggle");
+  if (themeToggle) {
+    themeToggle.addEventListener("click", () => {
+      prefs.theme = resolvedTheme() === "light" ? "dark" : "light";
+      savePrefs();
+      applyTheme();
+      syncThemeToggle();
+      document.querySelectorAll('input[name="prefTheme"]').forEach(radio => {
+        radio.checked = radio.value === prefs.theme;
+      });
+    });
+  }
   byId("layoutExpand").addEventListener("click", () => {
     for (const section of dashboardSections()) setSectionCollapsed(section, false, false);
     writeLayoutState();
@@ -2139,6 +2157,7 @@ function bootstrap() {
           <span id="heartbeatState">WAITING</span>
           <span id="heartbeatFrame">FRAME —</span>
         </div>
+        <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch day/night theme" title="Day / night theme">☀️</button>
       </div>
     </header>
 
@@ -2192,6 +2211,9 @@ function bootstrap() {
     </section>
 
     <section class="metrics-grid" aria-label="Current weather measurements">
+      <div class="metric-group">
+      <div class="metric-group-title">Climate</div>
+      <div class="metric-row">
       <article class="metric metric-primary" style="--accent: var(--cyan)" data-weather-instrument>
         <div class="metric-head"><span>Temperature</span><span class="metric-icon">01</span></div>
         <div class="metric-value"><span id="temperatureValue">—</span><span id="temperatureUnit" class="metric-unit">°C</span></div>
@@ -2222,6 +2244,10 @@ function bootstrap() {
         <div class="metric-value"><span id="dewPointSpreadValue">—</span><span id="dewPointSpreadUnit" class="metric-unit">°C</span></div>
         <div id="dewPointSpreadFoot" class="metric-foot">Temperature − dew point</div>
       </article>
+      </div></div>
+      <div class="metric-group">
+      <div class="metric-group-title">Wind</div>
+      <div class="metric-row">
       <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
         <div class="metric-head"><span>Wind average</span><span class="metric-icon">07</span></div>
         <div class="metric-value"><span id="windSpeedValue">—</span><span id="windSpeedUnit" class="metric-unit">m/s</span></div>
@@ -2237,6 +2263,10 @@ function bootstrap() {
         <div class="metric-value"><span id="windForceValue">—</span><span class="metric-unit">Bft</span></div>
         <div class="metric-foot">Beaufort estimate</div>
       </article>
+      </div></div>
+      <div class="metric-group">
+      <div class="metric-group-title">Rain &amp; light</div>
+      <div class="metric-row">
       <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
         <div class="metric-head"><span>Rain counter</span><span class="metric-icon">10</span></div>
         <div class="metric-value"><span id="rainValue">—</span><span id="rainUnit" class="metric-unit">mm</span></div>
@@ -2252,6 +2282,10 @@ function bootstrap() {
         <div class="metric-value"><span id="illuminanceValue">—</span><span id="illuminanceUnit" class="metric-unit">lx</span></div>
         <div id="illuminanceFoot" class="metric-foot">—</div>
       </article>
+      </div></div>
+      <div class="metric-group">
+      <div class="metric-group-title">Signal</div>
+      <div class="metric-row">
       <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
         <div class="metric-head"><span>RF signal</span><span class="metric-icon">13</span></div>
         <div class="metric-value"><span id="signalValue">—</span><span id="signalUnit" class="metric-unit">dBm</span></div>
@@ -2263,6 +2297,10 @@ function bootstrap() {
         <div class="metric-value"><span id="framesValue">—</span><span class="metric-unit">frames</span></div>
         <div class="metric-foot">Raw 868 MHz packets since boot</div>
       </article>
+      </div></div>
+      <div class="metric-group">
+      <div class="metric-group-title">Rates &amp; pressure</div>
+      <div class="metric-row">
       <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
         <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">15</span></div>
         <div class="metric-value"><span id="rainRateValue">—</span><span id="rainRateUnit" class="metric-unit">mm/h</span></div>
@@ -2288,6 +2326,7 @@ function bootstrap() {
         <div class="metric-value"><span id="pressureValue">—</span><span id="pressureUnit" class="metric-unit">hPa</span></div>
         <div id="pressureTrendFoot" class="metric-foot">Selected source via openHAB MQTT</div>
       </article>
+      </div></div>
     </section>
 
     <section class="panel-grid">
@@ -2422,6 +2461,8 @@ function bootstrap() {
       </article>
       <article id="panelDiagnostics" class="panel" data-rf-instrument>
         <div class="panel-heading"><h2>Receiver diagnostics</h2><span>RF &amp; decoder health</span></div>
+        <details class="diagnostics-details">
+        <summary>Show all signal &amp; decoder details</summary>
         <dl class="diagnostics-list">
           <div><dt>Frames</dt><dd id="diagnosticFrames">—</dd></div>
           <div><dt>Recent rate</dt><dd id="diagnosticRate">—</dd></div>
@@ -2447,6 +2488,7 @@ function bootstrap() {
         <canvas id="rssiGaugeChart" class="gauge-canvas gauge-canvas-compact" data-height="72" role="img" aria-label="Receiver RSSI gauge from minus 100 to minus 40 dBm"></canvas>
         <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
         <button id="clearHistory" class="clear-button" type="button">Clear browser history</button>
+        </details>
       </article>
     </section>
 

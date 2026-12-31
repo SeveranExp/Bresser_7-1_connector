@@ -1,0 +1,36 @@
+# 14 — Dashboard v3 readability redesign
+
+Goal: make the port-80 dashboard useful and easy to read at a glance for the whole family,
+not just a telemetry console for the operator.
+
+## Data-point triage
+
+| Tier | Content | Treatment |
+|---|---|---|
+| Hero (top, large numerals) | Temperature (+ feels-like, dew point, humidity), Wind (compass, avg, gust, direction, Beaufort), Rain (5-min rate, 1 h total, event), Pressure (relative, 3 h tendency, absolute, storm watch) | Always visible, largest type on the page |
+| Status strip | Outdoor sensor online, battery, last seen, transmitter, pressure input, decoded link | Compact strip under the hero |
+| Current conditions (grouped) | **Climate** (temp, feels like, humidity, dew point, absolute humidity, dew-point spread) · **Wind** (avg, gust, force) · **Rain & light** (rain counter, UV, illuminance) · **Signal** (RF RSSI, frames) · **Rates & pressure** (rain rate 5 m, wind mean 10 m, gust factor, frame loss, pressure) | 19 former flat numbered tiles wrapped into 5 labeled `.metric-group` rows |
+| Trends | 7 charts (climate, wind, humidity, moisture dual-axis, pressure, rain history, RF) | Unchanged, cleaner grid |
+| Details | Weather indicators stay visible; the 18 receiver-diagnostic rows, RSSI gauge, raw frame and clear-history button collapse behind `<details class="diagnostics-details">` | Collapsed by default |
+
+Nothing was removed — every entity keeps its DOM id, so openHAB, the layout drag/reorder,
+and `tests/check_dashboard.py` all keep working.
+
+## Visual organization
+
+Page flow: **hero → status → current conditions (grouped) → analytics → trends → alerts/details**.
+Softer 1 px card borders with 6 px radius, accent kept as a top border on metric cards, larger
+hero numerals (`clamp(48px, 6vw, 84px)`), wider shell padding, clearer section titles.
+
+## Day/night theme
+
+`html[data-theme]` switches between the dark `:root` palette and the `html[data-theme="light"]`
+override palette. A ☀️/🌙 toggle in the topbar flips dark/light; Settings → Theme offers
+dark / light / auto (auto follows `prefers-color-scheme`). Choice persists in `localStorage`
+(`bresser-dashboard-prefs-v1`). Both palettes are contrast-checked to WCAG AA (≥ 4.5:1) for all
+text/accent tokens on all four surface tokens in `tests/check_dashboard.py`.
+
+## Version
+
+`DASHBOARD_VERSION` bumped to `3.0.0`; the footer shows it so you can confirm which build a
+receiver is serving.

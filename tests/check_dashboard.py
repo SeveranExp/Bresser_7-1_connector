@@ -59,6 +59,10 @@ assert 'classList.toggle("collapsed"' in js
 assert 'event.key !== "ArrowUp"' in js and 'event.key !== "ArrowDown"' in js
 for control in ["layoutEdit", "layoutExpand", "layoutCollapse", "layoutReset", "layoutStatus"]:
     assert control in defined and control in referenced, f"Missing layout control: {control}"
+assert "themeToggle" in defined and "themeToggle" in referenced, "Missing topbar theme toggle"
+assert "syncThemeToggle" in js and "applyTheme" in js, "Theme apply/sync functions are missing"
+assert "metric-group-title" in css and "diagnostics-details" in css, "v3 grouping/collapsible styles are missing"
+assert js.count('class="metric-group"') == 5, "Expected five current-conditions groups"
 
 required_telemetry_ids = {
     "heroTemperature", "heroFeelsLike", "heroDewPoint", "heroWindCompass",
@@ -102,15 +106,23 @@ def contrast(first, second):
     high, low = sorted((luminance(first), luminance(second)), reverse=True)
     return (high + 0.05) / (low + 0.05)
 
-tokens = dict(re.findall(r"--([\w-]+):\s*(#[0-9A-Fa-f]{6});", css))
-for foreground in ["text", "muted", "faint", "cyan", "ice", "amber", "orange", "emerald", "crimson", "neutral"]:
-    for background in ["bg", "surface", "raised", "well"]:
-        ratio = contrast(tokens[foreground], tokens[background])
-        assert ratio >= 4.5, f"Insufficient contrast: --{foreground} on --{background} is {ratio:.2f}:1"
+def theme_tokens(selector):
+    block = re.search(re.escape(selector) + r"\s*\{(.*?)\}", css, re.DOTALL)
+    assert block, f"Theme block {selector} not found in CSS"
+    return dict(re.findall(r"--([\w-]+):\s*(#[0-9A-Fa-f]{6});", block.group(1)))
+
+foregrounds = ["text", "muted", "faint", "cyan", "ice", "amber", "orange", "emerald", "crimson", "neutral"]
+backgrounds = ["bg", "surface", "raised", "well"]
+for selector in [":root", 'html[data-theme="light"]']:
+    tokens = theme_tokens(selector)
+    for foreground in foregrounds:
+        for background in backgrounds:
+            ratio = contrast(tokens[foreground], tokens[background])
+            assert ratio >= 4.5, f"Insufficient contrast in {selector}: --{foreground} on --{background} is {ratio:.2f}:1"
 
 print(f"Dashboard static checks passed: {len(entities)} entities, {len(defined)} unique IDs, {len(referenced)} referenced IDs")
 print(f"Dynamic layout checks passed: {len(layout_sections)} sections, persistent storage, pointer/touch and keyboard reordering")
 print("Telemetry hero, frame heartbeat, damped motion, semantic states and local-only asset checks passed")
-print("WCAG AA token contrast passed on obsidian, graphite, raised and recessed surfaces")
+print("WCAG AA token contrast passed for both dark and light themes on all surfaces")
 print("Mockup covers every entity and uses only the firmware's local CSS/JS assets")
 print("Main UI widget includes the new read-only moisture and transmitter entities")
