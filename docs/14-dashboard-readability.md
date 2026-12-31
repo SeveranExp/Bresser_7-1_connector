@@ -45,3 +45,21 @@ document — prefs + active layout profile) served by the custom web handler at
 cache; the ESP is the source of truth, so settings survive browser wipes, other
 devices and firmware updates. Writes are debounced 750 ms and batched to flash once a
 minute (`preferences: flash_write_interval: 1min`).
+
+## v3.2 defect fixes
+
+- **Mobile**: viewport meta injected at bootstrap if the web_server shell lacks one;
+  CSS v3 block moved above all `@media` blocks so media queries are no longer clobbered;
+  layout toolbar unstuck; header connection + theme toggle grouped in one row;
+  metric rows use `auto-fit minmax(175px, 1fr)` (2 columns ≤600px) with no dead voids.
+- **Charts**: per-chart `minFloor/maxCeiling/minSpan` (+right-axis) scaling, tick decimals
+  derived from tick step, left/right-aligned edge X labels, shared time window for
+  15 min/1 h ranges, gap breaking via `gapMs`, rain history as bars, MAX·MIN band only
+  for single-series charts, `--grid-minor` gridlines, `--violet` dashed secondary series.
+- **Runtime**: gauge colors resolve from the live palette (theme-safe), settings panel
+  closes on Escape/outside click and re-syncs from ESP-loaded state, profile save deep-clones,
+  SSE errors no longer trigger a 57-request poll storm (fallback poll 60 s, early-exit when
+  SSE is open), charts redraw only when dirty instead of on every SSE burst.
+- **Copy/polish**: 24 h timestamps everywhere, last-seen shows HH:mm:ss with raw ISO in the
+  tooltip, duplicate UV scale removed, pressure tendency bar is center-zero diverging,
+  metric number badges removed, `current` section default-collapsed.

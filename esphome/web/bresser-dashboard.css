@@ -18,6 +18,8 @@ html[data-theme="light"] {
   --emerald: #036B4E;
   --crimson: #BE123C;
   --neutral: #475569;
+  --grid-minor: #E4EAF0;
+  --violet: #6D28D9;
 }
 
 :root {
@@ -40,6 +42,8 @@ html[data-theme="light"] {
   --neutral: #8B98A5;
   --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --grid-minor: #171F27;
+  --violet: #B392F0;
 }
 
 * {
@@ -1259,7 +1263,7 @@ h1 span {
 }
 
 .layout-toolbar {
-  position: sticky;
+  position: static;
   z-index: 20;
   top: 0;
   display: flex;
@@ -1409,6 +1413,114 @@ h1 span {
 .section-dragging {
   cursor: grabbing;
   user-select: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* v3 readability: grouped current conditions, topbar theme toggle,   */
+/* collapsible diagnostics, larger hero type, calmer section rhythm.  */
+/* ------------------------------------------------------------------ */
+
+.theme-toggle {
+  min-width: 44px;
+  width: 44px;
+  padding: 7px 0;
+  font-size: 16px;
+  line-height: 1;
+  text-transform: none;
+  border-radius: 6px;
+}
+
+/* Current conditions become labeled category groups instead of 19 flat tiles. */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.metric-group {
+  display: block;
+}
+
+.metric-group-title {
+  margin: 2px 2px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.metric-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Bigger, calmer hero numerals for at-a-glance reading. */
+.hero-temperature-row strong {
+  font-size: clamp(48px, 6vw, 84px);
+}
+
+.hero-primary-readout strong {
+  font-size: clamp(30px, 3.4vw, 40px);
+}
+
+.hero-instrument {
+  padding: 14px 16px;
+}
+
+/* Collapsible receiver diagnostics: alerts stay visible, RF detail tucks away. */
+.diagnostics-details > summary {
+  min-height: 44px;
+  padding: 8px 4px;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+
+.diagnostics-details > summary::before {
+  content: "▸ ";
+  color: var(--cyan);
+}
+
+.diagnostics-details[open] > summary::before {
+  content: "▾ ";
+}
+
+.diagnostics-details > summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Softer cards and clearer section rhythm. */
+.app-shell {
+  padding: 22px;
+}
+
+.metric,
+.panel,
+.chart-card,
+.hero-instrument {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.metric {
+  border-top: 2px solid var(--accent, var(--line-strong));
+}
+
+.section-title {
+  font-size: 15px;
+  letter-spacing: .02em;
+}
+
+.section-kicker {
+  color: var(--faint);
 }
 
 @media (max-width: 1200px) {
@@ -1696,7 +1808,7 @@ h1 span {
 
 /* Settings dropdown in the layout toolbar */
 .layout-toolbar {
-  position: sticky;
+  position: static;
 }
 
 .layout-toolbar select {
@@ -1810,109 +1922,69 @@ body.compact .hero-instrument {
 }
 
 /* ------------------------------------------------------------------ */
-/* v3 readability: grouped current conditions, topbar theme toggle,   */
-/* collapsible diagnostics, larger hero type, calmer section rhythm.  */
+/* v3.2 fixes: header layout, auto-fit metric rows, chart headings,   */
+/* diverging pressure bar, dashed legend keys.                          */
 /* ------------------------------------------------------------------ */
 
-.theme-toggle {
-  min-width: 44px;
-  width: 44px;
-  padding: 7px 0;
-  font-size: 16px;
-  line-height: 1;
-  text-transform: none;
-  border-radius: 6px;
-}
-
-/* Current conditions become labeled category groups instead of 19 flat tiles. */
-.metrics-grid {
+.header-telemetry {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 6px;
 }
 
-.metric-group {
-  display: block;
-}
-
-.metric-group-title {
-  margin: 2px 2px 6px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--faint);
+.header-top-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
 }
 
 .metric-row {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
 }
 
-/* Bigger, calmer hero numerals for at-a-glance reading. */
-.hero-temperature-row strong {
-  font-size: clamp(48px, 6vw, 84px);
+.metric-row .metric,
+.metric-row .metric-primary,
+.metric-row .metric-compact,
+.metric-row .metric-wide {
+  grid-column: auto;
 }
 
-.hero-primary-readout strong {
-  font-size: clamp(30px, 3.4vw, 40px);
+.chart-heading {
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
-.hero-instrument {
-  padding: 14px 16px;
+.legend-dot.legend-dash {
+  background: transparent;
+  border-top: 2px dashed var(--legend);
+  height: 0;
+  margin-top: 5px;
 }
 
-/* Collapsible receiver diagnostics: alerts stay visible, RF detail tucks away. */
-.diagnostics-details > summary {
-  min-height: 44px;
-  padding: 8px 4px;
-  cursor: pointer;
-  list-style: none;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
+/* Diverging pressure tendency bar: center-zero, grows right for +, left for -. */
+.mini-meter {
+  position: relative;
 }
 
-.diagnostics-details > summary::before {
-  content: "▸ ";
-  color: var(--cyan);
+.mini-meter::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
 }
 
-.diagnostics-details[open] > summary::before {
-  content: "▾ ";
+#pressureTrendBar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
 }
 
-.diagnostics-details > summary:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 2px;
-}
-
-/* Softer cards and clearer section rhythm. */
-.app-shell {
-  padding: 22px;
-}
-
-.metric,
-.panel,
-.chart-card,
-.hero-instrument {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.metric {
-  border-top: 2px solid var(--accent, var(--line-strong));
-}
-
-.section-title {
-  font-size: 15px;
-  letter-spacing: .02em;
-}
-
-.section-kicker {
-  color: var(--faint);
+@media (max-width: 600px) {
+  .metric-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
