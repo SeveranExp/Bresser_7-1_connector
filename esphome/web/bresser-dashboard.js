@@ -1398,3 +1398,1109 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   const cutoff = selectedRange === 0 ? 0 : Date.now() - selectedRange;
   const points = sourcePoints.filter(point => point.time >= cutoff && series.some(item => Number.isFinite(point[item.key])));
   if (points.length === 0) {
+    drawEmpty(canvas, sourcePoints.length === 0 ? options.empty : "No samples in this range");
+    return;
+  }
+  const prepared = prepareCanvas(canvas);
+  if (!prepared) return;
+  const { context, width, height } = prepared;
+  const left = 48;
+  const right = width - (options.rightUnit ? 52 : 16);
+  const top = 24;
+  const bottom = height - 32;
+  let minTime = Math.min(...points.map(point => point.time));
+  let maxTime = Math.max(...points.map(point => point.time));
+  if (minTime === maxTime) {
+    minTime -= 30000;
+    maxTime += 30000;
+  }
+  let minValue = Infinity;
+  let maxValue = -Infinity;
+  let rightMinValue = Infinity;
+  let rightMaxValue = -Infinity;
+  for (const point of points) {
+    for (const item of series) {
+      const value = point[item.key];
+      if (!Number.isFinite(value)) continue;
+      if (item.axis === "right") {
+        rightMinValue = Math.min(rightMinValue, value);
+        rightMaxValue = Math.max(rightMaxValue, value);
+      } else {
+        minValue = Math.min(minValue, value);
+        maxValue = Math.max(maxValue, value);
+      }
+    }
+  }
+  const hasLeftValues = Number.isFinite(minValue) && Number.isFinite(maxValue);
+  const hasRightValues = Number.isFinite(rightMinValue) && Number.isFinite(rightMaxValue);
+  if (!hasLeftValues && !hasRightValues) {
+    drawEmpty(canvas, options.empty);
+    return;
+  }
+  if (!hasLeftValues) {
+    minValue = rightMinValue;
+    maxValue = rightMaxValue;
+  }
+  if (!hasRightValues) {
+    rightMinValue = minValue;
+    rightMaxValue = maxValue;
+  }
+  const sampleMinValue = minValue;
+  const sampleMaxValue = maxValue;
+  const padRange = (minimum, maximum) => {
+    const padding = (maximum - minimum) * 0.18 || 1;
+    return [minimum - padding, maximum + padding];
+  };
+  [minValue, maxValue] = padRange(minValue, maxValue);
+  [rightMinValue, rightMaxValue] = padRange(rightMinValue, rightMaxValue);
+  const x = time => left + (time - minTime) / (maxTime - minTime) * (right - left);
+  const y = (value, axis = "left") => {
+    const minimum = axis === "right" ? rightMinValue : minValue;
+    const maximum = axis === "right" ? rightMaxValue : maxValue;
+    return bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
+  };
+
+  if (hasLeftValues && sampleMaxValue > sampleMinValue) {
+    const bandTop = y(sampleMaxValue);
+    const bandBottom = y(sampleMinValue);
+    context.fillStyle = series[0].color;
+    context.globalAlpha = 0.07;
+    fillRectangle(context, left, bandTop, right - left, bandBottom - bandTop);
+    context.globalAlpha = 0.38;
+    context.strokeStyle = series[0].color;
+    context.lineWidth = 1;
+    strokeLine(context, left, bandTop, right, bandTop);
+    strokeLine(context, left, bandBottom, right, bandBottom);
+    context.globalAlpha = 1;
+    context.fillStyle = palette.muted;
+    context.font = "10px SFMono-Regular, Consolas, monospace";
+    context.textAlign = "left";
+    context.textBaseline = "top";
+    const decimals = Math.abs(sampleMaxValue - sampleMinValue) < 10 ? 1 : 0;
+    context.fillText(`MAX ${sampleMaxValue.toFixed(decimals)} · MIN ${sampleMinValue.toFixed(decimals)}`, left + 4, top + 3);
+  }
+
+  context.font = "10px SFMono-Regular, Consolas, monospace";
+  context.textBaseline = "middle";
+  for (let index = 0; index <= 8; index += 1) {
+    const ratio = index / 8;
+    const lineY = top + ratio * (bottom - top);
+    const value = maxValue - ratio * (maxValue - minValue);
+    context.beginPath();
+    context.strokeStyle = index % 2 === 0 ? palette.line : "#171F27";
+    context.lineWidth = 1;
+    context.moveTo(left, lineY);
+    context.lineTo(right, lineY);
+    context.stroke();
+    if (index % 2 === 0) {
+      context.fillStyle = palette.faint;
+      context.textAlign = "right";
+      context.fillText(value.toFixed(Math.abs(maxValue - minValue) < 10 ? 1 : 0), left - 8, lineY);
+      if (options.rightUnit && hasRightValues) {
+        const rightValue = rightMaxValue - ratio * (rightMaxValue - rightMinValue);
+        context.textAlign = "left";
+        context.fillText(rightValue.toFixed(Math.abs(rightMaxValue - rightMinValue) < 10 ? 1 : 0), right + 8, lineY);
+      }
+    }
+  }
+  for (let index = 0; index <= 8; index++) {
+    const ratio = index / 8;
+    const lineX = left + ratio * (right - left);
+    context.strokeStyle = index % 4 === 0 ? palette.line : "#171F27";
+    strokeLine(context, lineX, top, lineX, bottom);
+  }
+  context.fillStyle = palette.muted;
+  context.textAlign = "left";
+  context.textBaseline = "middle";
+  context.fillText(options.unit, 4, 10);
+  if (options.rightUnit) {
+    context.textAlign = "right";
+    context.fillText(options.rightUnit, width - 4, 10);
+  }
+  context.textAlign = "center";
+  context.textBaseline = "top";
+  for (let index = 0; index <= 2; index += 1) {
+    const ratio = index / 2;
+    const time = minTime + ratio * (maxTime - minTime);
+    context.fillStyle = palette.faint;
+    context.fillText(formatAxisTime(time), left + ratio * (right - left), bottom + 12);
+  }
+
+  for (const item of series) {
+    context.beginPath();
+    let drawing = false;
+    for (const point of points) {
+      const value = point[item.key];
+      if (!Number.isFinite(value)) {
+        drawing = false;
+        continue;
+      }
+      const pointX = x(point.time);
+      const pointY = y(value, item.axis);
+      if (!drawing) {
+        context.moveTo(pointX, pointY);
+        drawing = true;
+      } else {
+        context.lineTo(pointX, pointY);
+      }
+    }
+    context.strokeStyle = item.color;
+    context.lineWidth = 1.7;
+    context.lineJoin = "round";
+    context.lineCap = "round";
+    context.stroke();
+    let last = null;
+    for (let index = points.length - 1; index >= 0; index--) {
+      if (Number.isFinite(points[index][item.key])) {
+        last = points[index];
+        break;
+      }
+    }
+    if (last) {
+      context.beginPath();
+      context.fillStyle = item.color;
+      context.arc(x(last.time), y(last[item.key], item.axis), 3, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+}
+
+async function refreshEntity(id) {
+  if (MOCKUP) return;
+  const path = id.split("/").map(part => encodeURIComponent(part)).join("/");
+  const response = await fetch(`/${path}?detail=all`, { cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  applyPayload(await response.json());
+}
+
+async function postEntity(path) {
+  const response = await fetch(path, { method: "POST", cache: "no-store", credentials: "same-origin" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}
+
+function bindControls() {
+  document.querySelectorAll("[data-range]").forEach(button => {
+    button.addEventListener("click", () => {
+      selectedRange = Number(button.dataset.range);
+      prefs.range = selectedRange;
+      savePrefs();
+      document.querySelectorAll("[data-range]").forEach(item => item.classList.toggle("active", item === button));
+      queueRender();
+    });
+  });
+  const clear = byId("clearHistory");
+  if (clear) {
+    clear.addEventListener("click", () => {
+      if (MOCKUP) {
+        setText("controlStatus", "Mockup only · browser history is unchanged");
+        return;
+      }
+      if (!window.confirm("Clear the weather history stored in this browser?")) return;
+      history.length = 0;
+      frameEvents.length = 0;
+      weatherDirty = false;
+      lastSampleFrame = null;
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Storage may be blocked; the in-memory history is already cleared, so still re-render.
+      }
+      queueRender();
+    });
+  }
+  const offsetForm = byId("pressureOffsetForm");
+  if (offsetForm) {
+    offsetForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = byId("pressureOffsetInput");
+      const button = byId("pressureOffsetApply");
+      const raw = input ? String(input.value).trim() : "";
+      const value = raw === "" ? NaN : Number(raw);
+      if (!Number.isFinite(value) || value < -100 || value > 100) {
+        setText("controlStatus", "Pressure offset must be between −100 and +100 hPa");
+        return;
+      }
+      if (button) button.disabled = true;
+      try {
+        if (MOCKUP) {
+          applyPayload({ id: ENTITY.pressureOffset, value, state: `${value.toFixed(1)} hPa`, uom: "hPa" });
+          const absolute = numberFor("pressure");
+          if (Number.isFinite(absolute)) {
+            applyPayload({ id: ENTITY.pressureRelative, value: absolute + value, state: `${(absolute + value).toFixed(1)} hPa`, uom: "hPa" });
+          }
+          setText("controlStatus", "Mockup only · no device was changed");
+        } else {
+          await postEntity(`/number/${encodeURIComponent("Pressure Offset")}/set?value=${encodeURIComponent(value.toFixed(1))}`);
+          await refreshEntity(ENTITY.pressureOffset);
+          setText("controlStatus", "Pressure offset saved on the receiver");
+        }
+        queueRender();
+      } catch (error) {
+        setText("controlStatus", `Offset update failed: ${String(error && error.message ? error.message : error)}`);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+  const resetRecords = byId("resetRecords");
+  if (resetRecords) {
+    resetRecords.addEventListener("click", async () => {
+      if (MOCKUP) {
+        setText("controlStatus", "Mockup only · records are unchanged");
+        return;
+      }
+      if (!window.confirm("Clear all weather extrema and the since-reset rain total on the receiver?")) return;
+      resetRecords.disabled = true;
+      try {
+        await postEntity(`/button/${encodeURIComponent("Reset Weather Records")}/press`);
+        await fetchDeviceHistory();
+        setText("controlStatus", "Weather records cleared on the receiver");
+      } catch (error) {
+        setText("controlStatus", `Record reset failed: ${String(error && error.message ? error.message : error)}`);
+      } finally {
+        resetRecords.disabled = false;
+      }
+    });
+  }
+}
+
+function layoutDefaults() {
+  const collapsed = {};
+  for (const section of LAYOUT_SECTION_DEFAULTS) collapsed[section.id] = false;
+  return {
+    version: 2,
+    profiles: {
+      default: {
+        order: LAYOUT_SECTION_DEFAULTS.map(section => section.id),
+        collapsed
+      }
+    },
+    activeProfile: "default"
+  };
+}
+
+let currentLayoutState = layoutDefaults();
+
+function sanitizeProfile(parsed) {
+  const order = [];
+  for (const id of Array.isArray(parsed && parsed.order) ? parsed.order : []) {
+    if (LAYOUT_SECTION_DEFAULTS.some(section => section.id === id) && !order.includes(id)) order.push(id);
+  }
+  for (const section of LAYOUT_SECTION_DEFAULTS) {
+    if (!order.includes(section.id)) order.push(section.id);
+  }
+  const collapsed = {};
+  for (const section of LAYOUT_SECTION_DEFAULTS) {
+    collapsed[section.id] = Boolean(parsed && parsed.collapsed && parsed.collapsed[section.id]);
+  }
+  return { order, collapsed };
+}
+
+function activeProfile() {
+  const profile = currentLayoutState.profiles[currentLayoutState.activeProfile];
+  return profile || currentLayoutState.profiles.default;
+}
+
+function refreshProfileSelect() {
+  const select = byId("layoutProfile");
+  if (!select) return;
+  select.replaceChildren();
+  for (const name of Object.keys(currentLayoutState.profiles)) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    option.selected = name === currentLayoutState.activeProfile;
+    select.appendChild(option);
+  }
+}
+
+function layoutSavedMessage() {
+  if (!layoutStorageAvailable) return "Browser storage unavailable · session only";
+  return MOCKUP
+    ? "Mockup layout saved in this browser"
+    : "Layout saved in this browser · survives firmware updates on this origin";
+}
+
+function readLayoutState() {
+  const fallback = layoutDefaults();
+  let raw;
+  try {
+    raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+  } catch {
+    layoutStorageAvailable = false;
+    return { value: fallback, restored: false };
+  }
+  if (!raw) return { value: fallback, restored: false };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { value: fallback, restored: false };
+  }
+  if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
+    return { value: fallback, restored: false };
+  }
+  // v1 payloads (flat order/collapsed) migrate into a "default" profile.
+  if (parsed.version === 1) {
+    return {
+      value: { version: 2, profiles: { default: sanitizeProfile(parsed) }, activeProfile: "default" },
+      restored: true
+    };
+  }
+  const rawProfiles = parsed.profiles && typeof parsed.profiles === "object" ? parsed.profiles : {};
+  const profiles = {};
+  for (const [name, profile] of Object.entries(rawProfiles)) {
+    profiles[name] = sanitizeProfile(profile);
+  }
+  if (!Object.keys(profiles).length) profiles.default = sanitizeProfile(null);
+  const activeProfileName = profiles[parsed.activeProfile] ? parsed.activeProfile : Object.keys(profiles)[0];
+  return { value: { version: 2, profiles, activeProfile: activeProfileName }, restored: true };
+}
+
+function writeLayoutState() {
+  const sections = [...document.querySelectorAll("#dashboardSections .dashboard-section")];
+  const collapsed = {};
+  for (const section of sections) collapsed[section.dataset.section] = section.classList.contains("collapsed");
+  currentLayoutState.profiles[currentLayoutState.activeProfile] = {
+    order: sections.map(section => section.dataset.section),
+    collapsed
+  };
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(currentLayoutState));
+    layoutStorageAvailable = true;
+  } catch {
+    layoutStorageAvailable = false;
+  }
+  setText("layoutStatus", layoutSavedMessage());
+}
+
+function dashboardSections() {
+  return [...document.querySelectorAll("#dashboardSections .dashboard-section")];
+}
+
+function setSectionCollapsed(section, collapsed, save = true) {
+  section.classList.toggle("collapsed", collapsed);
+  const content = section.querySelector(".section-content");
+  if (content) content.hidden = collapsed;
+  const button = section.querySelector(".section-collapse");
+  if (button) {
+    button.textContent = collapsed ? "+" : "−";
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${section.dataset.title}`);
+  }
+  if (save) {
+    writeLayoutState();
+    queueRender();
+  }
+}
+
+function applyLayoutState(layout) {
+  const container = byId("dashboardSections");
+  if (!container) return;
+  for (const id of layout.order) {
+    const section = container.querySelector(`[data-section="${id}"]`);
+    if (section) container.appendChild(section);
+  }
+  for (const section of dashboardSections()) {
+    setSectionCollapsed(section, Boolean(layout.collapsed[section.dataset.section]), false);
+  }
+}
+
+function setLayoutEditing(enabled) {
+  if (!enabled && layoutDrag) finishLayoutDrag();
+  layoutEditing = enabled;
+  const root = document.querySelector(".app-shell");
+  if (root) root.classList.toggle("layout-editing", enabled);
+  const edit = byId("layoutEdit");
+  if (edit) {
+    edit.textContent = enabled ? "Done" : "Edit layout";
+    edit.setAttribute("aria-pressed", String(enabled));
+  }
+  for (const section of dashboardSections()) {
+    const handle = section.querySelector(".section-drag-handle");
+    if (handle) {
+      handle.tabIndex = enabled ? 0 : -1;
+      handle.setAttribute("aria-disabled", String(!enabled));
+    }
+  }
+  setText("layoutStatus", enabled
+    ? "Drag a handle, or focus one and use ↑ / ↓ · release to save"
+    : layoutSavedMessage());
+  queueRender();
+}
+
+function moveSection(section, direction) {
+  const sibling = direction < 0 ? section.previousElementSibling : section.nextElementSibling;
+  if (!sibling) return;
+  if (direction < 0) sibling.before(section);
+  else sibling.after(section);
+  const handle = section.querySelector(".section-drag-handle");
+  if (handle) handle.focus({ preventScroll: true });
+  writeLayoutState();
+  setText("layoutStatus", `${section.dataset.title} moved ${direction < 0 ? "up" : "down"} · ${layoutSavedMessage()}`);
+  queueRender();
+}
+
+function finishLayoutDrag() {
+  if (!layoutDrag) return;
+  const drag = layoutDrag;
+  layoutDrag = null;
+  drag.element.classList.remove("dragging");
+  document.body.classList.remove("section-dragging");
+  if (drag.active) {
+    writeLayoutState();
+    queueRender();
+  }
+}
+
+function bindLayoutDrag(handle, section) {
+  handle.addEventListener("pointerdown", event => {
+    if (!layoutEditing || layoutDrag || event.button !== 0) return;
+    event.preventDefault();
+    layoutDrag = {
+      element: section,
+      handle,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false
+    };
+  });
+  document.addEventListener("pointermove", event => {
+    if (!layoutDrag || layoutDrag.handle !== handle || event.pointerId !== layoutDrag.pointerId) return;
+    const drag = layoutDrag;
+    if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return;
+    if (!drag.active) {
+      drag.active = true;
+      drag.element.classList.add("dragging");
+      document.body.classList.add("section-dragging");
+    }
+    event.preventDefault();
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".dashboard-section");
+    if (target && target !== drag.element && target.parentElement === drag.element.parentElement) {
+      const rectangle = target.getBoundingClientRect();
+      if (event.clientY < rectangle.top + rectangle.height / 2) target.before(drag.element);
+      else target.after(drag.element);
+    }
+    if (event.clientY < 70) window.scrollBy(0, -14);
+    else if (event.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+  });
+  document.addEventListener("pointerup", event => {
+    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
+  });
+  document.addEventListener("pointercancel", event => {
+    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
+  });
+  handle.addEventListener("lostpointercapture", event => {
+    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
+  });
+  handle.addEventListener("keydown", event => {
+    if (!layoutEditing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    moveSection(section, event.key === "ArrowUp" ? -1 : 1);
+  });
+}
+
+function buildSettingsPanel() {
+  const panel = byId("settingsPanel");
+  if (!panel) return;
+  panel.replaceChildren();
+
+  const group = (legendText) => {
+    const fieldset = document.createElement("fieldset");
+    fieldset.className = "settings-group";
+    const legend = document.createElement("legend");
+    legend.textContent = legendText;
+    fieldset.appendChild(legend);
+    panel.appendChild(fieldset);
+    return fieldset;
+  };
+  const optionRow = (parent, text, control) => {
+    const label = document.createElement("label");
+    label.className = "settings-option";
+    label.append(control, document.createTextNode(text));
+    parent.appendChild(label);
+    return label;
+  };
+
+  const themeGroup = group("Theme");
+  for (const option of ["dark", "light", "auto"]) {
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "prefTheme";
+    radio.value = option;
+    radio.checked = prefs.theme === option;
+    radio.addEventListener("change", () => {
+      prefs.theme = option;
+      savePrefs();
+      applyTheme();
+    });
+    optionRow(themeGroup, ` ${option === "auto" ? "auto (system)" : option}`, radio);
+  }
+
+  const densityGroup = group("Density");
+  const density = document.createElement("select");
+  for (const [value, label] of [["default", "Default"], ["compact", "Compact"]]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    option.selected = prefs.density === value;
+    density.appendChild(option);
+  }
+  density.addEventListener("change", () => {
+    prefs.density = density.value;
+    savePrefs();
+    document.body.classList.toggle("compact", prefs.density === "compact");
+  });
+  optionRow(densityGroup, " layout density", density);
+
+  const rangeGroup = group("Default chart range");
+  const range = document.createElement("select");
+  for (const [value, label] of [["900000", "15 min"], ["3600000", "1 hour"], ["0", "All"]]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    option.selected = Number(value) === prefs.range;
+    range.appendChild(option);
+  }
+  range.addEventListener("change", () => {
+    prefs.range = Number(range.value);
+    selectedRange = prefs.range;
+    savePrefs();
+    document.querySelectorAll("[data-range]").forEach(button => {
+      button.classList.toggle("active", Number(button.dataset.range) === selectedRange);
+    });
+    queueRender();
+  });
+  optionRow(rangeGroup, " applied on load", range);
+
+  const visibilityGroup = group("Show / hide");
+  for (const item of HIDEABLES) {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = !prefs.hidden.includes(item.selector);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        prefs.hidden = prefs.hidden.filter(entry => entry !== item.selector);
+      } else if (!prefs.hidden.includes(item.selector)) {
+        prefs.hidden.push(item.selector);
+      }
+      savePrefs();
+      applyHidden();
+    });
+    optionRow(visibilityGroup, ` ${item.label}`, checkbox);
+  }
+
+  const note = document.createElement("p");
+  note.className = "settings-note";
+  note.textContent = `Dashboard v${DASHBOARD_VERSION}. Preferences are stored in this browser only (localStorage) and never touch the receiver flash.`;
+  panel.appendChild(note);
+}
+
+function enhanceLayout() {
+  const root = document.querySelector(".app-shell");
+  const first = root && root.querySelector(".status-strip");
+  if (!root || !first) return;
+  const container = document.createElement("div");
+  container.id = "dashboardSections";
+  container.className = "dashboard-sections";
+  first.before(container);
+  container.insertAdjacentHTML("beforebegin", `
+    <div class="layout-toolbar" role="group" aria-label="Dashboard layout controls">
+      <span class="layout-title">Dashboard layout</span>
+      <button id="layoutEdit" type="button" aria-pressed="false">Edit layout</button>
+      <button id="layoutExpand" type="button">Expand all</button>
+      <button id="layoutCollapse" type="button">Collapse all</button>
+      <button id="layoutReset" type="button">Reset layout</button>
+      <select id="layoutProfile" aria-label="Layout profile"></select>
+      <button id="layoutProfileSave" type="button">Save as…</button>
+      <button id="layoutSettings" type="button" aria-expanded="false" aria-controls="settingsPanel">Settings</button>
+      <span id="layoutStatus" class="layout-status" aria-live="polite"></span>
+      <div id="settingsPanel" class="settings-panel" hidden></div>
+    </div>
+  `);
+
+  for (const definition of LAYOUT_SECTION_DEFAULTS) {
+    const original = root.querySelector(definition.selector);
+    if (!original) continue;
+    const section = document.createElement("section");
+    section.className = "dashboard-section";
+    section.dataset.section = definition.id;
+    section.dataset.title = definition.title;
+    section.innerHTML = `
+      <div class="section-chrome">
+        <button type="button" class="section-drag-handle" aria-disabled="true" tabindex="-1">⠿</button>
+        <span class="section-title"></span>
+        <button type="button" class="section-collapse" aria-expanded="true">−</button>
+      </div>
+      <div class="section-content"></div>
+    `;
+    section.querySelector(".section-title").textContent = definition.title;
+    const handle = section.querySelector(".section-drag-handle");
+    handle.setAttribute("aria-label", `Reorder ${definition.title}. Drag or use the up and down arrow keys.`);
+    handle.title = "Drag to reorder · arrow keys also work";
+    const collapse = section.querySelector(".section-collapse");
+    collapse.setAttribute("aria-label", `Collapse ${definition.title}`);
+    collapse.addEventListener("click", () => {
+      setSectionCollapsed(section, !section.classList.contains("collapsed"));
+    });
+    original.before(section);
+    section.querySelector(".section-content").appendChild(original);
+    container.appendChild(section);
+    bindLayoutDrag(handle, section);
+  }
+
+  byId("layoutEdit").addEventListener("click", () => setLayoutEditing(!layoutEditing));
+  byId("layoutExpand").addEventListener("click", () => {
+    for (const section of dashboardSections()) setSectionCollapsed(section, false, false);
+    writeLayoutState();
+    queueRender();
+  });
+  byId("layoutCollapse").addEventListener("click", () => {
+    for (const section of dashboardSections()) setSectionCollapsed(section, true, false);
+    writeLayoutState();
+    queueRender();
+  });
+  byId("layoutReset").addEventListener("click", () => {
+    if (!window.confirm("Reset section order and collapsed sections of the active profile to the defaults?")) return;
+    currentLayoutState.profiles[currentLayoutState.activeProfile] = layoutDefaults().profiles.default;
+    applyLayoutState(activeProfile());
+    writeLayoutState();
+    setLayoutEditing(false);
+    queueRender();
+  });
+  byId("layoutProfile").addEventListener("change", event => {
+    currentLayoutState.activeProfile = event.target.value;
+    applyLayoutState(activeProfile());
+    writeLayoutState();
+    setText("layoutStatus", `Profile “${currentLayoutState.activeProfile}” applied · ${layoutSavedMessage()}`);
+    queueRender();
+  });
+  byId("layoutProfileSave").addEventListener("click", () => {
+    const name = window.prompt("Save the current section order and collapsed state as profile:", "");
+    if (!name || !name.trim()) return;
+    const key = name.trim().slice(0, 40);
+    writeLayoutState();
+    currentLayoutState.profiles[key] = currentLayoutState.profiles[currentLayoutState.activeProfile];
+    currentLayoutState.activeProfile = key;
+    writeLayoutState();
+    refreshProfileSelect();
+    setText("layoutStatus", `Profile “${key}” saved · ${layoutSavedMessage()}`);
+    queueRender();
+  });
+  byId("layoutSettings").addEventListener("click", () => {
+    const panel = byId("settingsPanel");
+    const button = byId("layoutSettings");
+    if (!panel || !button) return;
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+
+  const initial = readLayoutState();
+  currentLayoutState = initial.value;
+  refreshProfileSelect();
+  applyLayoutState(activeProfile());
+  setLayoutEditing(false);
+  buildSettingsPanel();
+  if (!layoutStorageAvailable) setText("layoutStatus", layoutSavedMessage());
+  else if (initial.restored) {
+    setText("layoutStatus", MOCKUP
+      ? "Mockup layout restored from this browser"
+      : "Layout restored from this browser · survives firmware updates on this origin");
+  } else {
+    setText("layoutStatus", MOCKUP
+      ? "Mockup · layout changes save in this browser"
+      : "Default layout · changes save in this browser");
+  }
+}
+
+function bootstrap() {
+  const stockApp = document.querySelector("esp-app");
+  if (stockApp) stockApp.remove();
+  const root = document.createElement("main");
+  root.className = "app-shell";
+  root.innerHTML = `
+    <header class="topbar">
+      <div class="identity-block">
+        <div class="eyebrow">RX-01 · LOCAL TELEMETRY · 868.3 MHZ FSK</div>
+        <h1>BRESSER <span>/ 7-in-1</span></h1>
+        <p class="subtitle">XIAO ESP32-S3 · SX1262 receiver · ESPHome native telemetry · zero external services</p>
+      </div>
+      <div class="header-telemetry">
+        <div class="connection" aria-live="polite">
+          <span id="connectionDot" class="connection-dot"></span>
+          <span id="connectionText" class="connection-text">Connecting…</span>
+          <small id="connectionLast">Waiting for the first frame</small>
+        </div>
+        <div class="heartbeat" aria-label="868.3 MHz receiver frame heartbeat">
+          <span id="heartbeatDot" class="heartbeat-dot"></span>
+          <span class="heartbeat-label">RX FRAME</span>
+          <strong id="heartbeatAge">—</strong>
+          <span id="heartbeatState">WAITING</span>
+          <span id="heartbeatFrame">FRAME —</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero-flight-deck" aria-label="Primary weather telemetry">
+      <article class="hero-instrument hero-temperature" data-weather-instrument>
+        <div class="instrument-heading"><span>01 / OUTDOOR</span><span>TEMP</span></div>
+        <div class="hero-temperature-row"><strong id="heroTemperature">—</strong><span>°C</span></div>
+        <dl class="hero-readouts">
+          <div><dt>Feels like</dt><dd><span id="heroFeelsLike">—</span> °C</dd></div>
+          <div><dt>Dew point</dt><dd><span id="heroDewPoint">—</span> °C</dd></div>
+          <div><dt>Humidity</dt><dd><span id="heroHumidity">—</span> %</dd></div>
+        </dl>
+      </article>
+      <article class="hero-instrument hero-wind" data-weather-instrument>
+        <div class="instrument-heading"><span>02 / WIND VECTOR</span><span>LIVE</span></div>
+        <div class="hero-wind-layout">
+          <canvas id="heroWindCompass" data-height="196" role="img" aria-label="Live wind direction compass with speed and gust arcs"></canvas>
+          <div class="hero-wind-data">
+            <div><strong id="heroWindSpeed">—</strong><span>m/s AVG</span></div>
+            <div><strong id="heroWindGust">—</strong><span>m/s GUST</span></div>
+            <p><span id="heroWindDirection">—</span> · <span id="heroWindDegrees">—</span></p>
+            <p>BEAUFORT <span id="heroWindForce">—</span></p>
+          </div>
+        </div>
+      </article>
+      <article class="hero-instrument hero-pressure" data-pressure-instrument>
+        <div class="instrument-heading"><span>03 / PRESSURE</span><span>3H</span></div>
+        <div class="hero-primary-readout"><strong id="heroPressure">—</strong><span>hPa REL</span></div>
+        <p id="heroPressureTendency" class="hero-tendency">—</p>
+        <p class="hero-secondary-readout">ABS <span id="heroPressureAbsolute">—</span> hPa</p>
+        <div class="hero-state-line"><span>STORM WATCH</span><strong id="heroStormWatch">—</strong></div>
+      </article>
+      <article class="hero-instrument hero-rain" data-weather-instrument>
+        <div class="instrument-heading"><span>04 / PRECIP</span><span>5 MIN</span></div>
+        <div class="hero-primary-readout"><strong id="heroRainRate">—</strong><span>mm/h RATE</span></div>
+        <dl class="hero-readouts">
+          <div><dt>Past 1 h</dt><dd><span id="heroRainTotal">—</span> mm</dd></div>
+          <div><dt>Event</dt><dd><span id="heroRainEvent">—</span> mm</dd></div>
+        </dl>
+        <div class="hero-state-line"><span>RAIN STATE</span><strong id="heroRainState">—</strong></div>
+      </article>
+    </section>
+
+    <section class="status-strip" aria-label="Station status">
+      <div class="status-item"><span class="status-label">Outdoor sensor</span><strong id="onlineState">—</strong></div>
+      <div class="status-item"><span class="status-label">Battery</span><strong id="batteryState">—</strong></div>
+      <div class="status-item"><span class="status-label">Last seen</span><strong id="lastSeenState">—</strong></div>
+      <div class="status-item"><span class="status-label">Transmitter</span><strong id="transmitterState">—</strong></div>
+      <div class="status-item"><span class="status-label">Pressure input</span><strong id="pressureState">—</strong></div>
+      <div class="status-item"><span class="status-label">Decoded link</span><strong id="linkState">—</strong></div>
+    </section>
+
+    <section class="metrics-grid" aria-label="Current weather measurements">
+      <article class="metric metric-primary" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Temperature</span><span class="metric-icon">01</span></div>
+        <div class="metric-value"><span id="temperatureValue">—</span><span id="temperatureUnit" class="metric-unit">°C</span></div>
+        <div id="temperatureFoot" class="metric-foot">Feels-like calculation uses valid formula domains</div>
+      </article>
+      <article class="metric" style="--accent: var(--emerald)" data-weather-instrument>
+        <div class="metric-head"><span>Feels like</span><span class="metric-icon">02</span></div>
+        <div class="metric-value"><span id="feelsLikeValue">—</span><span class="metric-unit">°C</span></div>
+        <div id="feelsLikeFoot" class="metric-foot">Wind chill · heat index · actual fallback</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Humidity</span><span class="metric-icon">03</span></div>
+        <div class="metric-value"><span id="humidityValue">—</span><span id="humidityUnit" class="metric-unit">%</span></div>
+        <div class="metric-foot">Relative humidity</div>
+      </article>
+      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
+        <div class="metric-head"><span>Dew point</span><span class="metric-icon">04</span></div>
+        <div class="metric-value"><span id="dewPointValue">—</span><span id="dewPointUnit" class="metric-unit">°C</span></div>
+        <div class="metric-foot">Calculated on the receiver</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Absolute humidity</span><span class="metric-icon">05</span></div>
+        <div class="metric-value"><span id="absoluteHumidityValue">—</span><span id="absoluteHumidityUnit" class="metric-unit">g/m³</span></div>
+        <div class="metric-foot">From temperature + relative humidity</div>
+      </article>
+      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
+        <div class="metric-head"><span>Dew-point spread</span><span class="metric-icon">06</span></div>
+        <div class="metric-value"><span id="dewPointSpreadValue">—</span><span id="dewPointSpreadUnit" class="metric-unit">°C</span></div>
+        <div id="dewPointSpreadFoot" class="metric-foot">Temperature − dew point</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind average</span><span class="metric-icon">07</span></div>
+        <div class="metric-value"><span id="windSpeedValue">—</span><span id="windSpeedUnit" class="metric-unit">m/s</span></div>
+        <div id="windSpeedFoot" class="metric-foot">Average wind</div>
+      </article>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Wind gust</span><span class="metric-icon">08</span></div>
+        <div class="metric-value"><span id="windGustValue">—</span><span id="windGustUnit" class="metric-unit">m/s</span></div>
+        <div class="metric-foot">Latest reported gust</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind force</span><span class="metric-icon">09</span></div>
+        <div class="metric-value"><span id="windForceValue">—</span><span class="metric-unit">Bft</span></div>
+        <div class="metric-foot">Beaufort estimate</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Rain counter</span><span class="metric-icon">10</span></div>
+        <div class="metric-value"><span id="rainValue">—</span><span id="rainUnit" class="metric-unit">mm</span></div>
+        <div class="metric-foot">Station total · not a rate</div>
+      </article>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>UV index</span><span class="metric-icon">11</span></div>
+        <div class="metric-value"><span id="uvValue">—</span><span class="metric-unit">UVI</span></div>
+        <div class="metric-foot">Current exposure index</div>
+      </article>
+      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Illuminance</span><span class="metric-icon">12</span></div>
+        <div class="metric-value"><span id="illuminanceValue">—</span><span id="illuminanceUnit" class="metric-unit">lx</span></div>
+        <div id="illuminanceFoot" class="metric-foot">—</div>
+      </article>
+      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>RF signal</span><span class="metric-icon">13</span></div>
+        <div class="metric-value"><span id="signalValue">—</span><span id="signalUnit" class="metric-unit">dBm</span></div>
+        <div class="metric-foot"><span id="signalQuality">—</span> · receiver RSSI</div>
+        <div class="signal-meter"><span id="signalBar"></span></div>
+      </article>
+      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>Frames received</span><span class="metric-icon">14</span></div>
+        <div class="metric-value"><span id="framesValue">—</span><span class="metric-unit">frames</span></div>
+        <div class="metric-foot">Raw 868 MHz packets since boot</div>
+      </article>
+      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">15</span></div>
+        <div class="metric-value"><span id="rainRateValue">—</span><span id="rainRateUnit" class="metric-unit">mm/h</span></div>
+        <div id="rainRateFoot" class="metric-foot">Rolling counter deltas</div>
+      </article>
+      <article class="metric metric-compact" style="--accent: var(--cyan)" data-weather-instrument>
+        <div class="metric-head"><span>Wind mean 10 min</span><span class="metric-icon">16</span></div>
+        <div class="metric-value"><span id="windAverageValue">—</span><span id="windAverageUnit" class="metric-unit">m/s</span></div>
+        <div id="windAverageFoot" class="metric-foot">Rolling window</div>
+      </article>
+      <article class="metric metric-compact" style="--accent: var(--amber)" data-weather-instrument>
+        <div class="metric-head"><span>Gust factor</span><span class="metric-icon">17</span></div>
+        <div class="metric-value"><span id="gustFactorValue">—</span><span class="metric-unit">ratio</span></div>
+        <div id="gustFactorFoot" class="metric-foot">Maximum gust ÷ mean wind</div>
+      </article>
+      <article class="metric metric-compact" style="--accent: var(--emerald)" data-rf-instrument>
+        <div class="metric-head"><span>Estimated frame loss</span><span class="metric-icon">18</span></div>
+        <div class="metric-value"><span id="frameLossValue">—</span><span id="frameLossUnit" class="metric-unit">%</span></div>
+        <div id="frameLossFoot" class="metric-foot">Decoded frames only</div>
+      </article>
+      <article class="metric metric-wide" style="--accent: var(--ice)" data-pressure-instrument>
+        <div class="metric-head"><span>Pressure</span><span class="metric-icon">19</span></div>
+        <div class="metric-value"><span id="pressureValue">—</span><span id="pressureUnit" class="metric-unit">hPa</span></div>
+        <div id="pressureTrendFoot" class="metric-foot">Selected source via openHAB MQTT</div>
+      </article>
+    </section>
+
+    <section class="panel-grid">
+      <article id="panelWindDirection" class="panel" data-weather-instrument>
+        <div class="panel-heading"><h2>Wind direction</h2><span>live compass</span></div>
+        <div class="compass-layout">
+          <svg class="compass" viewBox="0 0 200 200" role="img" aria-label="Wind direction compass">
+            <circle class="compass-ring" cx="100" cy="100" r="86"></circle>
+            <path class="compass-tick" d="M100 14v12M100 174v12M14 100h12M174 100h12M39 39l8 8M153 153l8 8M39 161l8-8M153 47l8-8"></path>
+            <g id="compassFineTicks" class="compass-fine-ticks"></g>
+            <text class="compass-label" x="100" y="34">N</text>
+            <text class="compass-label" x="170" y="105">E</text>
+            <text class="compass-label" x="100" y="178">S</text>
+            <text class="compass-label" x="30" y="105">W</text>
+            <g id="compassArrow" class="compass-arrow">
+              <path d="M100 42 L113 106 L100 96 L87 106 Z"></path>
+              <circle cx="100" cy="100" r="7"></circle>
+            </g>
+          </svg>
+          <div class="compass-readout">
+            <strong id="compassDirection" class="compass-direction">—</strong>
+            <span id="compassDegrees" class="compass-degrees">Waiting for direction</span>
+            <span class="compass-caption">Direction reported by the outdoor station</span>
+            <span id="compassAverage" class="compass-caption">10 min circular mean and gust factor need more samples</span>
+          </div>
+        </div>
+      </article>
+      <article id="panelWindRose" class="panel" data-weather-instrument>
+        <div class="panel-heading"><h2>Wind rose</h2><span>16 sectors · past 5 min</span></div>
+        <canvas id="windRoseChart" role="img" aria-label="Five-minute wind direction histogram"></canvas>
+        <p class="panel-footnote">Bar length shows sample count per direction. The cyan sector is the latest reported direction.</p>
+      </article>
+      <article id="panelUv" class="panel" data-weather-instrument>
+        <div class="panel-heading"><h2>UV exposure</h2><span>0–12+ index</span></div>
+        <div class="uv-value"><strong id="uvPanelValue">—</strong><span>UVI</span></div>
+        <canvas id="uvGaugeChart" class="gauge-canvas" data-height="92" role="img" aria-label="UV index gauge from zero to twelve"></canvas>
+        <div class="uv-track"><span id="uvMarker" class="uv-marker"></span></div>
+        <div class="uv-scale"><span>0</span><span>3</span><span>6</span><span>8</span><span>11+</span></div>
+        <p id="uvCategory" class="uv-category">Waiting for UV data</p>
+      </article>
+      <article id="panelRain" class="panel" data-weather-instrument>
+        <div class="panel-heading"><h2>Rain monitor</h2><span>rate · event · counter</span></div>
+        <div class="rain-value"><strong id="rainPanelValue">—</strong><span id="rainPanelUnit">mm</span></div>
+        <p id="rainAnalytics" class="rain-delta">Waiting for rain counter samples</p>
+        <dl class="data-list">
+          <div><dt>Past 60 min total</dt><dd><span id="rainTotal1hValue">—</span> mm</dd></div>
+          <div><dt>Since manual reset</dt><dd><span id="rainTotalResetValue">—</span> mm</dd></div>
+          <div><dt>1 h average rate</dt><dd><span id="rainRate1hValue">—</span> mm/h</dd></div>
+        </dl>
+        <p id="rainDelta" class="rain-delta">Session delta appears after two rain samples</p>
+        <div class="mini-meter"><span style="width: 100%; background: var(--cyan)"></span></div>
+        <div class="meter-caption"><span>Counter</span><span>openHAB → totals &amp; history</span></div>
+      </article>
+      <article id="panelPressure" class="panel" data-pressure-instrument>
+        <div class="panel-heading"><h2>Pressure &amp; tendency</h2><span>openHAB → MQTT</span></div>
+        <div class="pressure-comparison">
+          <div><span>Absolute</span><div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div></div>
+          <div><span>Relative</span><div class="rain-value"><strong id="pressureRelativeValue">—</strong><span>hPa</span></div></div>
+        </div>
+        <p class="pressure-offset-readout">Configured offset <strong id="pressureOffsetValue">—</strong></p>
+        <p id="pressurePanelTendency" class="rain-delta">Waiting for fresh pressure history</p>
+        <div class="mini-meter"><span id="pressureTrendBar"></span></div>
+        <div class="meter-caption"><span>−6 hPa</span><span>3 h regression · +6 hPa</span></div>
+        <form id="pressureOffsetForm" class="control-row">
+          <label for="pressureOffsetInput">Offset hPa</label>
+          <input id="pressureOffsetInput" type="number" min="-100" max="100" step="0.1" value="0.0" inputmode="decimal">
+          <button id="pressureOffsetApply" type="submit">Apply</button>
+        </form>
+      </article>
+      <article id="panelRecords" class="panel records-panel">
+        <div class="panel-heading"><h2>Weather records</h2><span>since boot / manual reset</span></div>
+        <div id="recordsList" class="records-list"></div>
+        <button id="resetRecords" class="record-reset" type="button">Reset receiver records</button>
+      </article>
+    </section>
+    <p id="controlStatus" class="control-status" aria-live="polite"></p>
+
+    <section class="charts-section">
+      <div class="section-heading">
+        <div><div class="section-kicker">Trends</div><h2>Real receiver data</h2><p>Samples are collected from live entity updates, never generated demo data.</p></div>
+        <div class="range-buttons" aria-label="Chart time range">
+          <button type="button" data-range="900000">15 min</button>
+          <button type="button" data-range="3600000" class="active">1 hour</button>
+          <button type="button" data-range="0">All</button>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <article class="chart-card" data-weather-instrument id="cardClimate">
+          <div class="chart-heading"><h3>Temperature · feels like · dew point</h3><span id="climateNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Feels like</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew point</span></div>
+          <canvas id="climateChart" role="img" aria-label="Temperature, feels-like and dew point trend chart"></canvas>
+        </article>
+        <article class="chart-card" data-weather-instrument id="cardWind">
+          <div class="chart-heading"><h3>Wind average &amp; gust</h3><span id="windNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Average</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--amber)"></span>Gust</span></div>
+          <canvas id="windChart" role="img" aria-label="Wind speed and gust trend chart"></canvas>
+        </article>
+        <article class="chart-card" data-weather-instrument id="cardHumidity">
+          <div class="chart-heading"><h3>Relative humidity</h3><span id="humidityNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Humidity</span></div>
+          <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
+        </article>
+        <article class="chart-card" data-weather-instrument id="cardMoisture">
+          <div class="chart-heading"><h3>Absolute humidity · dew-point spread</h3><span id="moistureNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute humidity</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew-point spread</span></div>
+          <canvas id="moistureChart" role="img" aria-label="Absolute humidity and dew-point spread trend chart"></canvas>
+        </article>
+        <article class="chart-card" data-pressure-instrument id="cardPressure">
+          <div class="chart-heading"><h3>Absolute &amp; relative pressure · XIAO 5 min</h3><span id="pressureNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Relative</span></div>
+          <canvas id="pressureChart" role="img" aria-label="Absolute and relative pressure history from the XIAO"></canvas>
+        </article>
+        <article class="chart-card" data-weather-instrument id="cardRainHistory">
+          <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Rain per bucket</span></div>
+          <canvas id="rainHistoryChart" role="img" aria-label="Rain history from the XIAO"></canvas>
+        </article>
+        <article class="chart-card" data-rf-instrument id="cardRf">
+          <div class="chart-heading"><h3>RF signal · estimated frame loss</h3><span id="rfNow" class="chart-now">—</span></div>
+          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>RSSI</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--orange)"></span>Estimated loss</span></div>
+          <canvas id="rfChart" role="img" aria-label="RSSI and estimated frame loss trend chart"></canvas>
+        </article>
+      </div>
+      <p id="deviceHistoryStatus" class="chart-footnote">Loading XIAO history…</p>
+      <p id="historyNote" class="chart-footnote">Browser charts hold up to 720 real samples; the XIAO keeps bounded raw and five-minute buffers. Use openHAB persistence for long-term charts and alerts.</p>
+    </section>
+
+    <section class="bottom-grid">
+      <article id="panelAlerts" class="panel">
+        <div class="panel-heading"><h2>Weather indicators</h2><span>automatic</span></div>
+        <div id="alertsList" class="alerts-list" aria-live="polite"></div>
+      </article>
+      <article id="panelDiagnostics" class="panel" data-rf-instrument>
+        <div class="panel-heading"><h2>Receiver diagnostics</h2><span>RF &amp; decoder health</span></div>
+        <dl class="diagnostics-list">
+          <div><dt>Frames</dt><dd id="diagnosticFrames">—</dd></div>
+          <div><dt>Recent rate</dt><dd id="diagnosticRate">—</dd></div>
+          <div><dt>RSSI</dt><dd id="diagnosticRssi">—</dd></div>
+          <div><dt>Receiver uptime</dt><dd id="diagnosticUptime">—</dd></div>
+          <div><dt>Transmitter ID</dt><dd id="diagnosticTransmitter">—</dd></div>
+          <div><dt>Transmitter status</dt><dd id="diagnosticTransmitterStatus">—</dd></div>
+          <div><dt>Last seen</dt><dd id="diagnosticLastSeen">—</dd></div>
+          <div><dt>Unknown devices</dt><dd id="diagnosticUnknown">—</dd></div>
+          <div><dt>Decoded frames</dt><dd id="diagnosticDecoded">—</dd></div>
+          <div><dt>Estimated loss</dt><dd id="diagnosticLoss">—</dd></div>
+          <div><dt>Interval jitter</dt><dd id="diagnosticJitter">—</dd></div>
+          <div><dt>Interval average</dt><dd id="diagnosticFrameInterval">—</dd></div>
+          <div><dt>RSSI avg / min 15m</dt><dd id="diagnosticRssiAvgMin">—</dd></div>
+          <div><dt>Sensor startup flag</dt><dd id="diagnosticStartup">—</dd></div>
+          <div><dt>Pressure tendency</dt><dd id="diagnosticPressure">—</dd></div>
+          <div><dt>Relative pressure</dt><dd id="diagnosticPressureRelative">—</dd></div>
+          <div><dt>Sustained offline</dt><dd id="diagnosticLinkOffline">—</dd></div>
+          <div><dt>Plausibility</dt><dd id="diagnosticPlausibility">—</dd></div>
+          <div><dt>XIAO history</dt><dd id="diagnosticHistory">—</dd></div>
+        </dl>
+        <div class="panel-subheading">RSSI · live receiver gauge</div>
+        <canvas id="rssiGaugeChart" class="gauge-canvas gauge-canvas-compact" data-height="72" role="img" aria-label="Receiver RSSI gauge from minus 100 to minus 40 dBm"></canvas>
+        <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
+        <button id="clearHistory" class="clear-button" type="button">Clear browser history</button>
+      </article>
+    </section>
+
+    <footer class="footer"><span>ESPHome · local CSS/JS · SSE + REST · /api/bresser/history · <span id="dashboardVersion"></span></span><span>Long-term persistence and automations: openHAB Main UI</span></footer>
+  `;
+  document.body.appendChild(root);
+  document.title = (MOCKUP ? "Bresser dashboard · HTML mockup" : "Bresser dashboard · Live") + " · v" + DASHBOARD_VERSION;
+  document.documentElement.dataset.dashboardVersion = DASHBOARD_VERSION;
+  setText("dashboardVersion", "dashboard v" + DASHBOARD_VERSION);
+  buildCompassTicks();
+  startHeartbeatClock();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") return;
+    updateHeartbeat();
+    queueRender();
+    scheduleInstrumentAnimation();
+  });
+  if (reducedMotionQuery) {
+    const motionPreferenceChanged = () => {
+      startHeartbeatClock();
+      scheduleInstrumentAnimation();
+    };
+    if (typeof reducedMotionQuery.addEventListener === "function") reducedMotionQuery.addEventListener("change", motionPreferenceChanged);
+    else if (typeof reducedMotionQuery.addListener === "function") reducedMotionQuery.addListener(motionPreferenceChanged);
+  }
+  enhanceLayout();
+  bindControls();
+  refreshPalette();
+  applyPrefs();
+  if (themeQuery) {
+    const onThemeMedia = () => {
+      if (prefs.theme === "auto") applyTheme();
+    };
+    if (typeof themeQuery.addEventListener === "function") themeQuery.addEventListener("change", onThemeMedia);
+    else if (typeof themeQuery.addListener === "function") themeQuery.addListener(onThemeMedia);
+  }
+  if (MOCKUP) {
+    receiverUptime = 2 * 86400 + 3 * 3600 + 24 * 60;
+    for (const payload of window.BRESSER_DASHBOARD_MOCKUP_ENTITIES__ || []) applyPayload(payload);
+    connectEvents();
+    fetchDeviceHistory();
+  } else {
+    connectEvents();
+    fetchDeviceHistory();
+    setInterval(fetchDeviceHistory, 60000);
+    setTimeout(() => {
+      if (state.size === 0) pollAll();
+    }, 1800);
+    setInterval(() => {
+      if (!eventSource || eventSource.readyState !== EventSource.OPEN) pollAll();
+    }, 15000);
+  }
+  window.addEventListener("resize", queueRender);
+  queueRender();
+}
+
+bootstrap();
