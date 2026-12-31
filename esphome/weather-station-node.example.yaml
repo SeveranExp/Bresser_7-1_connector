@@ -10,7 +10,7 @@ packages:
 
 substitutions:
   api_encryption_key: "PASTE_BASE64_32BYTE_KEY"   # openssl rand -base64 32; OTA reuses it
-  mqtt_broker: "192.168.2.98"
+  mqtt_broker: "192.168.1.10"
   mqtt_username: "CHANGE_ME_MQTT_USERNAME"
   mqtt_password: "CHANGE_ME_MQTT_PASSWORD"
 
@@ -26,6 +26,6 @@ wifi:
   password: !secret wifi_password
   min_auth_mode: WPA2
   manual_ip:
-    static_ip: 192.168.2.168
-    gateway: 192.168.2.1
+    static_ip: 192.168.1.50
+    gateway: 192.168.1.1
     subnet: 255.255.255.0
