@@ -7,9 +7,9 @@
 2. Install ESPHome **2026.10 or newer** (validated with 2026.12.3), e.g. `pip install esphome` or the
    ESPHome dashboard add-on.
 3. Copy `esphome/bresser-xiao-esp32s3.yaml`, `esphome/secrets.yaml.example`, and the complete
-   `esphome/includes/`, `esphome/web/` **and `esphome/vendor/`** directories into the ESPHome config
+   `esphome/includes/` and `esphome/web/` directories into the ESPHome config
    directory, preserving relative paths. Rename the example to `secrets.yaml` and fill in Wi-Fi, API,
-   OTA, and MQTT values. The decoder and analytics are loaded locally; no GitHub fetch is required.
+   OTA, and MQTT values. The decoder component is fetched from GitHub at build time (pinned to `v1.0.0`).
 4. Flash via USB (`esphome run bresser-xiao-esp32s3.yaml --device /dev/ttyUSBx` or the dashboard).
    **This replaces the Meshtastic firmware** (reflashable later).
 5. Watch the logs. Expected: a `radio` hex dump and a decoded Bresser frame roughly **every 12 s**

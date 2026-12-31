@@ -2,10 +2,10 @@
 
 ## Decision: reuse a mature component instead of writing a new decoder
 
-Rather than developing our own ESPHome component from scratch, the integration uses an unchanged,
-locally vendored snapshot of **[elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser)**
-(tag **`v1.0.0`**, commit `a415909a4973306ce429d46db9863c211161a778`, GPL-3.0). The active YAML loads
-it from `esphome/vendor/esphome-bresser/components`, so no GitHub fetch is needed. Reasons:
+Rather than developing our own ESPHome component from scratch, the integration uses the upstream
+**[elemakil/esphome-bresser](https://github.com/elemakil/esphome-bresser)** component
+(tag **`v1.0.0`**, commit `a415909a4973306ce429d46db9863c211161a778`, GPL-3.0), fetched from GitHub
+at build time via `external_components` (pinned to the `v1.0.0` tag). Reasons:
 
 - It is built on **ESPHome's official [`sx126x` component](https://esphome.io/components/sx126x/)**
   (FSK capable), so it works with the default ESP-IDF framework — no Arduino framework, no RadioLib.
@@ -15,10 +15,11 @@ it from `esphome/vendor/esphome-bresser/components`, so no GitHub fetch is neede
 - It exposes exactly the entities we want (all 7-in-1 fields plus RSSI, battery, online, last_seen,
   transmitter_id and an `unknown_devices` helper) and requires **ESPHome 2026.10+**.
 
-The vendored snapshot is intentionally unchanged. If custom decoder behaviour is ever needed, make
-that a separately marked modification while retaining the upstream licenses and attribution. Derived
-values and automations remain YAML; the Bresser dashboard uses embedded CSS/JS assets and needs no
-decoder fork (see `06-local-web-page.md`).
+The component is fetched unchanged from upstream at build time. A read-only snapshot is kept under
+`esphome/vendor/esphome-bresser/` for attribution and reference. If custom decoder behaviour is
+ever needed, make that a separately marked modification while retaining the upstream licenses and
+attribution. Derived values and automations remain YAML; the Bresser dashboard uses embedded CSS/JS
+assets and needs no decoder fork (see `06-local-web-page.md`).
 
 ## Architecture
 
@@ -26,7 +27,7 @@ decoder fork (see `06-local-web-page.md`).
 Bresser 7-in-1 sensor ──868.3 MHz FSK (~12 s)──> XIAO ESP32-S3 + Wio-SX1262
                                                     │  ESPHome firmware
                                                     ├─ sx126x (official) : radio packet engine
-                                                    ├─ bresser (vendored) : digest check + decode
+                                                    ├─ bresser (GitHub v1.0.0) : digest check + decode
                                                     ├─ analytics (local C++) : rain/wind/RF/pressure + history
                                                     ├─ native API :6053 ──> openHAB ESPHome binding
                                                     ├─ MQTT subscription <── selected pressure from openHAB
@@ -61,7 +62,7 @@ together with `tcxo_voltage` and the antenna.
 
 ## Radio settings (Bresser FSK profile)
 
-From the vendored component's [radio-settings.md](../esphome/vendor/esphome-bresser/docs/radio-settings.md),
+From the upstream component's [radio-settings.md](https://github.com/elemakil/esphome-bresser/blob/v1.0.0/docs/radio-settings.md),
 validated on SX1262 hardware with a real station:
 
 | Setting | Value |
@@ -145,16 +146,16 @@ configuration).
 
 - `esphome config` on **ESPHome 2026.12.3**: **valid** for the base config (including the sniffing
   diagnostics) and for the merged config with the optional OLED package enabled. The active config
-  resolves `bresser` from the local `vendor/esphome-bresser/components` path without cloning GitHub.
-- **Vendored decoder tests:** `python3 tests/run_golden.py` in the snapshot passes **1556/1556**
-  vectors against the recorded rtl_433 outputs; the snapshot remains byte-for-byte unchanged.
+  resolves `bresser` from the upstream GitHub repo pinned to tag `v1.0.0` via `external_components`.
+- **Upstream decoder tests:** `python3 tests/run_golden.py` in the reference snapshot passes **1556/1556**
+  vectors against the recorded rtl_433 outputs.
 - **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
   (template text sensor) are published from the radio's `on_packet` trigger — raw 868 MHz traffic
   visible in openHAB and the Bresser dashboard.
 - One schema issue found and fixed during validation: `esphome: devices:` sub-devices now require a
   `relation` option in current ESPHome; they were removed (Home Assistant cosmetic, unused by openHAB).
 - Full `esphome compile` on ESPHome 2026.12.3 / ESP-IDF 6.1.1: **SUCCESS** — latest build includes
-  the shared I²C bus, sniffing diagnostics, local vendored decoder, MQTT pressure input, analytics,
+  the shared I²C bus, sniffing diagnostics, the GitHub-fetched decoder, MQTT pressure input, analytics,
   history handler, manual-inspired records/controls, dynamic dashboard layout, moisture/RF insights,
   and embedded dashboard assets (flash **57.0 %**, RAM **50.0 %**, 43% of the smallest app partition
   free). Details in `05`
@@ -176,8 +177,9 @@ configuration).
 
 ## Licensing and attribution
 
-- **Component:** `elemakil/esphome-bresser` is vendored unchanged under
-  `esphome/vendor/esphome-bresser/` (v1.0.0, commit `a415909a4973306ce429d46db9863c211161a778`).
+- **Component:** `elemakil/esphome-bresser` is fetched from GitHub at build time (pinned to `v1.0.0`,
+  commit `a415909a4973306ce429d46db9863c211161a778`). A read-only snapshot is retained under
+  `esphome/vendor/esphome-bresser/` for attribution and reference.
   Its upstream project identifies `elemakil` as maintainer and Fabian Wilk in the initial commit
   metadata. The complete **GPL-3.0** text is retained at `esphome/vendor/esphome-bresser/LICENSE`.
 - **Original decoder:** `bresser_decoder.cpp` preserves the notice for **Christian W. Zuckschwerdt

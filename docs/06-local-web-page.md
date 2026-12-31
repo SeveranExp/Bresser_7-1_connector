@@ -139,6 +139,6 @@ stay in openHAB.
   collapsing, drag/keyboard reordering, reset, persistence, and malformed-state recovery; focused
   browser checks cover moisture values, RF charts, transmitter status and pressure labels. Host C++
   tests and ASan/UBSan also pass.
-- The locally vendored decoder passes **1556/1556** upstream golden vectors. Its GPL-3.0 and
+- The upstream `esphome-bresser` decoder (fetched at build time, pinned to `v1.0.0`) passes **1556/1556** upstream golden vectors. Its GPL-3.0 and
   rtl_433 GPL-2.0-or-later notices are preserved; see [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 - Hardware RF reception and browser testing on the physical XIAO remain pending.
