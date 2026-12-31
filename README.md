@@ -92,7 +92,9 @@ Layout preferences are saved separately in the same browser for design review.
 
 [Open the full-page rendered capture (1680 × 4467)](docs/images/bresser-dashboard-mockup-full.png):
 
-![Bresser dashboard — full-page capture of the live receiver UI](docs/images/bresser-dashboard-mockup-full.png)
+<p align="center">
+  <img src="docs/images/bresser-dashboard-mockup-full.png" alt="Bresser dashboard — full-page capture of the live receiver UI" width="1000"/>
+</p>
 
 ## 🚀 Quick start
 
