@@ -53,8 +53,8 @@ flowchart LR
 ```
 
 The outdoor sensor's frames are captured by ESPHome's official `sx126x` radio component and decoded
-by [`esphome-bresser`](https://github.com/elemakil/esphome-bresser), fetched from GitHub at build time
-(pinned to tag `v1.0.0`). The result is ordinary
+by [`esphome-bresser`](https://github.com/elemakil/esphome-bresser), vendored in this repository and
+fetched from it at build time via `external_components`. The result is ordinary
 ESPHome entities in openHAB — plus derived values and RF diagnostics computed on the device.
 
 ## 🌡️ What you get
@@ -116,8 +116,8 @@ packages:
 and add your `secrets.yaml` (copy [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example) and
 fill in your Wi-Fi/API/OTA/MQTT secrets). That is all — ESPHome clones this repo into its package cache
 and resolves the custom headers (`includes/`) and the dashboard
-assets (`web/`) inside the clone; the decoder component is fetched from upstream GitHub at build time
-(pinned to tag `v1.0.0`). Pin a release tag or commit instead of `@main` for reproducible
+assets (`web/`) inside the clone; the decoder component is fetched from this same repository
+(`esphome/vendor/esphome-bresser/components`) at build time. Pin a release tag or commit instead of `@main` for reproducible
 builds.
 
 **Option B — full local copy (offline-friendly).** Copy the complete [`esphome/`](esphome/) folder —
@@ -125,7 +125,7 @@ builds.
 [`secrets.yaml.example`](esphome/secrets.yaml.example), [`includes/`](esphome/includes/),
 [`web/`](esphome/web/) — into your ESPHome configuration directory,
 preserving the relative paths, then rename the example to `secrets.yaml` and fill in the secrets. The
-decoder component is fetched automatically from upstream GitHub (pinned to `v1.0.0`). The dashboard
+decoder component is fetched automatically from this repository's `esphome/vendor/` at build time. The dashboard
 assets are named `bresser-dashboard.css` and `bresser-dashboard.js` so other ESPHome nodes can use
 different names.
 
@@ -170,7 +170,7 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 | Area | State | Evidence / next action |
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
-| Decoder supply | ✅ **Pinned from GitHub** | `esphome-bresser` v1.0.0 fetched at build time via `external_components` (upstream tag); **1556/1556** golden vectors pass upstream |
+| Decoder supply | ✅ **Self-contained** | `esphome-bresser` v1.0.0 vendored under `esphome/vendor/`, fetched from this repo at build time via `external_components`; **1556/1556** golden vectors pass upstream |
 | Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **58.5% flash**, **49.5% RAM**; dashboard assets carry a version (`DASHBOARD_VERSION`, shown in the page footer) so you can confirm which build a receiver is serving |
 | On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/layout/control checks pass |
 | RF hardware bring-up | ✅ **Receiving** | XIAO ESP32-S3 + SX1262 flashed and live: Bresser 7-in-1 `id=43746` frames decode every ~12 s at ≈ −76 dBm through the roof-mounted station |
@@ -193,7 +193,7 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 |---|---|
 | **Indoor, USB-powered receiver** | Avoids battery/voltage changes to the outdoor station and keeps the receiver easy to flash and debug |
 | **ESPHome firmware** | Dashboard management, OTA, local web entities, and a native API that fits the openHAB binding |
-| **Validated decoder reuse** | Uses the upstream `elemakil/esphome-bresser` component pinned to tag `v1.0.0` instead of maintaining a new decoder; upstream licenses and attribution are preserved |
+| **Validated decoder reuse** | Uses the unchanged, vendored `elemakil/esphome-bresser` snapshot in this repo instead of maintaining a new decoder; upstream licenses and attribution are preserved |
 | **Bresser dashboard + Main UI widgets** | Live/raw data and browser-local charts locally, with openHAB dashboards and built-in persistence for long-term history — no separate metrics stack |
 | **On-device analytics + openHAB pressure selector** | Rolling weather/RF calculations, records and bounded history run on the S3; one consistent BME68x or OpenWeatherMap pressure source arrives over MQTT, with a separate relative-pressure offset |
 | **Exact shared-asset mockup** | The HTML specimen renders the firmware's real CSS/JS/DOM with isolated representative data, so design review does not require flashing or a web server |

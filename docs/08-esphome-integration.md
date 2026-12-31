@@ -146,7 +146,7 @@ configuration).
 
 - `esphome config` on **ESPHome 2026.12.3**: **valid** for the base config (including the sniffing
   diagnostics) and for the merged config with the optional OLED package enabled. The active config
-  resolves `bresser` from the upstream GitHub repo pinned to tag `v1.0.0` via `external_components`.
+  resolves `bresser` from this repository's `esphome/vendor/esphome-bresser/components` via `external_components` (git source = this repo).
 - **Upstream decoder tests:** `python3 tests/run_golden.py` in the reference snapshot passes **1556/1556**
   vectors against the recorded rtl_433 outputs.
 - **Sniffing entities:** `Frames Received` (template sensor + global counter) and `Last Raw Frame`
@@ -177,9 +177,10 @@ configuration).
 
 ## Licensing and attribution
 
-- **Component:** `elemakil/esphome-bresser` is fetched from GitHub at build time (pinned to `v1.0.0`,
-  commit `a415909a4973306ce429d46db9863c211161a778`). A read-only snapshot is retained under
-  `esphome/vendor/esphome-bresser/` for attribution and reference.
+- **Component:** `elemakil/esphome-bresser` (v1.0.0,
+  commit `a415909a4973306ce429d46db9863c211161a778`) is vendored unchanged under
+  `esphome/vendor/esphome-bresser/` in this repository, and the firmware fetches it from this repo
+  at build time via `external_components`.
   Its upstream project identifies `elemakil` as maintainer and Fabian Wilk in the initial commit
   metadata. The complete **GPL-3.0** text is retained at `esphome/vendor/esphome-bresser/LICENSE`.
 - **Original decoder:** `bresser_decoder.cpp` preserves the notice for **Christian W. Zuckschwerdt

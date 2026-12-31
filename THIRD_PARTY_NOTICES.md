@@ -20,11 +20,10 @@ license texts, and they do not assert a new copyright ownership claim for any up
 - **Upstream documentation and tests:** the complete snapshot is retained, including `README.md`,
   `CONTRIBUTING.md`, `docs/`, `examples/`, `tests/`, and the upstream AI-assistance disclosure.
 - **Changes made for this integration:** none to the files in the upstream snapshot. The active
-  firmware YAML fetches the component from GitHub at build time via `external_components` (pinned
-  to tag `v1.0.0`) in
-  [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml); the read-only snapshot
-  under `esphome/vendor/` is kept for attribution and reference. The `github://` URLs inside the
-  vendored README and examples are preserved upstream documentation.
+  firmware YAML fetches the component from this repository at build time via `external_components`
+  (`url: github.com/SeveranExp/Bresser_7-1_connector`, `path: esphome/vendor/esphome-bresser/components`)
+  in [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml).
+  The `github://` URLs inside the vendored README and examples are preserved upstream documentation.
 
 The upstream README attributes the component's radio-settings reference to
 [matthias-bs/BresserWeatherSensorReceiver](https://github.com/matthias-bs/BresserWeatherSensorReceiver).
