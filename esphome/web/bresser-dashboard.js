@@ -139,8 +139,127 @@ const instrumentMotion = {
 const CARDINAL_LABELS = Object.freeze([["N", 0], ["E", 90], ["S", 180], ["W", 270]]);
 const COMPASS_RINGS = Object.freeze([0.55, 0.82, 1]);
 const EMPTY_WIND_BINS = Object.freeze(Array(16).fill(0));
-const UV_GAUGE = Object.freeze({ minimum: 0, maximum: 12, unit: "UVI", color: "#F2B84B", label: "UV INDEX" });
-const RSSI_GAUGE = Object.freeze({ minimum: -100, maximum: -40, unit: "dBm", color: "#42D39A", label: "RSSI" });
+
+// Theme palette: every canvas/chart color resolves from the CSS custom properties so the
+// Settings panel can re-theme the page (dark default, light override) without touching JS.
+const PALETTE_VARS = Object.freeze({
+  bg: "--bg", surface: "--surface", raised: "--raised", well: "--well",
+  line: "--line", lineStrong: "--line-strong", text: "--text", muted: "--muted",
+  faint: "--faint", cyan: "--cyan", ice: "--ice", amber: "--amber", orange: "--orange",
+  emerald: "--emerald", crimson: "--crimson", neutral: "--neutral"
+});
+const PALETTE_FALLBACK = Object.freeze({
+  bg: "#0B0F14", surface: "#121820", raised: "#171F27", well: "#080C11",
+  line: "#2A333D", lineStrong: "#3B4752", text: "#E7EDF2", muted: "#9AA8B5",
+  faint: "#7F8D99", cyan: "#67D5E8", ice: "#A5E8F2", amber: "#F2B84B", orange: "#F08A4B",
+  emerald: "#42D39A", crimson: "#FF5D6C", neutral: "#8B98A5"
+});
+const palette = { ...PALETTE_FALLBACK };
+function refreshPalette() {
+  if (typeof getComputedStyle !== "function") return;
+  const styles = getComputedStyle(document.documentElement);
+  for (const key of Object.keys(PALETTE_VARS)) {
+    const value = styles.getPropertyValue(PALETTE_VARS[key]).trim();
+    if (value) palette[key] = value;
+  }
+}
+
+const PREFS_STORAGE_KEY = "bresser-weather-dashboard-prefs-v1";
+const themeQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+function prefsDefaults() {
+  return { version: 1, theme: "dark", range: 60 * 60 * 1000, density: "default", hidden: [] };
+}
+
+function loadPrefs() {
+  const prefs = prefsDefaults();
+  let raw;
+  try {
+    raw = localStorage.getItem(PREFS_STORAGE_KEY);
+  } catch {
+    return prefs;
+  }
+  if (!raw) return prefs;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return prefs;
+    if (parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "auto") prefs.theme = parsed.theme;
+    if (Number.isFinite(parsed.range)) prefs.range = parsed.range;
+    if (parsed.density === "compact") prefs.density = "compact";
+    if (Array.isArray(parsed.hidden)) prefs.hidden = parsed.hidden.filter(item => typeof item === "string");
+  } catch {
+    return prefsDefaults();
+  }
+  return prefs;
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    return;
+  }
+}
+
+const prefs = loadPrefs();
+
+function resolvedTheme() {
+  if (prefs.theme === "auto") return themeQuery && themeQuery.matches ? "light" : "dark";
+  return prefs.theme;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = resolvedTheme();
+  refreshPalette();
+  queueRender();
+}
+
+const HIDEABLES = Object.freeze([
+  { label: "Section · Station status", selector: '[data-section="status"]' },
+  { label: "Section · Current conditions", selector: '[data-section="current"]' },
+  { label: "Section · Weather analytics", selector: '[data-section="analytics"]' },
+  { label: "Section · Trends", selector: '[data-section="trends"]' },
+  { label: "Section · Alerts & diagnostics", selector: '[data-section="insights"]' },
+  { label: "Hero · temperature", selector: ".hero-temperature" },
+  { label: "Hero · wind", selector: ".hero-wind" },
+  { label: "Hero · pressure", selector: ".hero-pressure" },
+  { label: "Hero · rain", selector: ".hero-rain" },
+  { label: "Panel · wind direction", selector: "#panelWindDirection" },
+  { label: "Panel · wind rose", selector: "#panelWindRose" },
+  { label: "Panel · UV exposure", selector: "#panelUv" },
+  { label: "Panel · rain monitor", selector: "#panelRain" },
+  { label: "Panel · pressure & tendency", selector: "#panelPressure" },
+  { label: "Panel · weather records", selector: "#panelRecords" },
+  { label: "Panel · weather indicators", selector: "#panelAlerts" },
+  { label: "Panel · receiver diagnostics", selector: "#panelDiagnostics" },
+  { label: "Chart · climate", selector: "#cardClimate" },
+  { label: "Chart · wind", selector: "#cardWind" },
+  { label: "Chart · humidity", selector: "#cardHumidity" },
+  { label: "Chart · moisture", selector: "#cardMoisture" },
+  { label: "Chart · pressure", selector: "#cardPressure" },
+  { label: "Chart · rain history", selector: "#cardRainHistory" },
+  { label: "Chart · RF signal", selector: "#cardRf" }
+]);
+
+function applyHidden() {
+  for (const item of HIDEABLES) {
+    const element = document.querySelector(item.selector);
+    if (element) element.hidden = prefs.hidden.includes(item.selector);
+  }
+}
+
+function applyPrefs() {
+  applyTheme();
+  selectedRange = Number.isFinite(prefs.range) ? prefs.range : 60 * 60 * 1000;
+  document.querySelectorAll("[data-range]").forEach(button => {
+    button.classList.toggle("active", Number(button.dataset.range) === selectedRange);
+  });
+  document.body.classList.toggle("compact", prefs.density === "compact");
+  applyHidden();
+}
+
+const UV_GAUGE = { minimum: 0, maximum: 12, unit: "UVI", color: palette.amber, label: "UV INDEX" };
+const RSSI_GAUGE = { minimum: -100, maximum: -40, unit: "dBm", color: palette.emerald, label: "RSSI" };
 
 function byId(id) {
   return document.getElementById(id);
@@ -670,31 +789,31 @@ function render() {
     ? `${history.length} samples in this browser · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`
     : `Charts begin with real samples · ${deviceHistory.length} XIAO aggregates · openHAB for long-term history`);
   drawChart(byId("climateChart"), [
-    { key: "temperature", color: "#67D5E8" },
-    { key: "feelsLike", color: "#42D39A" },
-    { key: "dewPoint", color: "#A5E8F2" }
+    { key: "temperature", color: palette.cyan },
+    { key: "feelsLike", color: palette.emerald },
+    { key: "dewPoint", color: palette.ice }
   ], { unit: "°C", empty: "Waiting for temperature samples" });
   drawChart(byId("windChart"), [
-    { key: "windSpeed", color: "#67D5E8" },
-    { key: "windGust", color: "#F2B84B" }
+    { key: "windSpeed", color: palette.cyan },
+    { key: "windGust", color: palette.amber }
   ], { unit: "m/s", empty: "Waiting for wind samples" });
   drawChart(byId("humidityChart"), [
-    { key: "humidity", color: "#42D39A" }
+    { key: "humidity", color: palette.emerald }
   ], { unit: "%", empty: "Waiting for humidity samples" });
   drawChart(byId("moistureChart"), [
-    { key: "absoluteHumidity", color: "#67D5E8" },
-    { key: "dewPointSpread", color: "#A5E8F2", axis: "right" }
+    { key: "absoluteHumidity", color: palette.cyan },
+    { key: "dewPointSpread", color: palette.ice, axis: "right" }
   ], { unit: "g/m³", rightUnit: "°C", empty: "Waiting for moisture samples" });
   drawChart(byId("pressureChart"), [
-    { key: "pressure", color: "#67D5E8" },
-    { key: "pressure_relative", color: "#A5E8F2" }
+    { key: "pressure", color: palette.cyan },
+    { key: "pressure_relative", color: palette.ice }
   ], { unit: "hPa", empty: "Waiting for XIAO pressure aggregates" }, deviceHistory);
   drawChart(byId("rainHistoryChart"), [
-    { key: "rain", color: "#67D5E8" }
+    { key: "rain", color: palette.cyan }
   ], { unit: "mm / 5 min", empty: "Waiting for XIAO rain aggregates" }, deviceHistory);
   drawChart(byId("rfChart"), [
-    { key: "rssi", color: "#42D39A" },
-    { key: "frameLoss", color: "#F08A4B", axis: "right" }
+    { key: "rssi", color: palette.emerald },
+    { key: "frameLoss", color: palette.orange, axis: "right" }
   ], { unit: "dBm", rightUnit: "%", empty: "Waiting for RF samples" });
 }
 
@@ -945,7 +1064,7 @@ function renderRecords() {
   let visible = 0;
   for (const [key, label, unit, decimals] of definitions) {
     const record = deviceRecords[key];
-    if (!record) continue;
+    if (!record || !Number.isFinite(record.value)) continue;
     visible++;
     const row = document.createElement("div");
     row.className = "record-row";
@@ -979,6 +1098,14 @@ function renderDiagnostics() {
   setText("diagnosticDecoded", formatInteger(numberFor("decodedFrames")));
   setText("diagnosticLoss", Number.isFinite(numberFor("frameLoss")) ? `${formatNumber(numberFor("frameLoss"), 1)} %` : "—");
   setText("diagnosticJitter", Number.isFinite(numberFor("frameJitter")) ? `${formatNumber(numberFor("frameJitter"), 2)} s` : "—");
+  setText("diagnosticFrameInterval", Number.isFinite(numberFor("frameInterval")) ? `${formatNumber(numberFor("frameInterval"), 1)} s` : "—");
+  const rssiAvg = numberFor("rssiAverage");
+  const rssiMin = numberFor("rssiMinimum");
+  setText("diagnosticRssiAvgMin", Number.isFinite(rssiAvg) || Number.isFinite(rssiMin)
+    ? `${Number.isFinite(rssiAvg) ? formatNumber(rssiAvg, 1) : "—"} / ${Number.isFinite(rssiMin) ? formatNumber(rssiMin, 1) : "—"} dBm`
+    : "—");
+  const startup = boolFor("startup");
+  setText("diagnosticStartup", startup === null ? "—" : startup ? "ON (recent boot)" : "OFF");
   setText("diagnosticPressure", Number.isFinite(numberFor("pressureTendency")) ? `${pressureTendencyLabel(numberFor("pressureTendency"))} · ${formatSigned(numberFor("pressureTendency"), 1)} hPa / 3 h` : "—");
   setText("diagnosticPressureRelative", `${formatNumber(numberFor("pressureRelative"), 1)} hPa · offset ${formatSigned(numberFor("pressureOffset"), 1)} hPa`);
   setText("diagnosticLinkOffline", boolFor("linkOffline") === null ? "—" : boolFor("linkOffline") ? "Offline ≥15 min" : "Below 15 min");
@@ -1042,7 +1169,7 @@ function drawHeroCompass(canvas, direction, speed, gust, valid) {
   const centerY = height / 2;
   const radius = Math.max(24, Math.min(width * 0.34, height * 0.34));
   context.lineWidth = 1;
-  context.strokeStyle = "#2A333D";
+  context.strokeStyle = palette.line;
   for (let index = 0; index < COMPASS_RINGS.length; index++) {
     context.beginPath();
     context.arc(centerX, centerY, radius * COMPASS_RINGS[index], 0, Math.PI * 2);
@@ -1052,7 +1179,7 @@ function drawHeroCompass(canvas, direction, speed, gust, valid) {
     const major = degrees % 30 === 0;
     const angle = (degrees - 90) * Math.PI / 180;
     const inner = radius - (major ? 10 : 5);
-    context.strokeStyle = major ? "#9AA8B5" : "#3B4752";
+    context.strokeStyle = major ? palette.muted : palette.lineStrong;
     context.lineWidth = major ? 1.4 : 1;
     strokeLine(context,
       centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner,
@@ -1061,7 +1188,7 @@ function drawHeroCompass(canvas, direction, speed, gust, valid) {
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = "10px SFMono-Regular, Consolas, monospace";
-  context.fillStyle = "#9AA8B5";
+  context.fillStyle = palette.muted;
   for (let index = 0; index < CARDINAL_LABELS.length; index++) {
     const angle = (CARDINAL_LABELS[index][1] - 90) * Math.PI / 180;
     context.fillText(CARDINAL_LABELS[index][0], centerX + Math.cos(angle) * (radius + 14), centerY + Math.sin(angle) * (radius + 14));
@@ -1070,25 +1197,25 @@ function drawHeroCompass(canvas, direction, speed, gust, valid) {
     const speedRatio = Math.max(0, Math.min(1, speed / 20));
     const gustRatio = Math.max(0, Math.min(1, gust / 20));
     context.lineWidth = 3;
-    context.strokeStyle = "#67D5E8";
+    context.strokeStyle = palette.cyan;
     context.beginPath();
     context.arc(centerX, centerY, radius * 0.72, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.5 * speedRatio);
     context.stroke();
-    context.strokeStyle = "#F2B84B";
+    context.strokeStyle = palette.amber;
     context.beginPath();
     context.arc(centerX, centerY, radius * 0.86, -Math.PI / 2, -Math.PI / 2 + Math.PI * 1.5 * gustRatio);
     context.stroke();
     const angle = (direction - 90) * Math.PI / 180;
     const cosine = Math.cos(angle);
     const sine = Math.sin(angle);
-    context.strokeStyle = "#A5E8F2";
+    context.strokeStyle = palette.ice;
     context.lineWidth = 2;
     strokeLine(context, centerX - cosine * 12, centerY - sine * 12, centerX + cosine * radius * 0.62, centerY + sine * radius * 0.62);
     const tipX = centerX + cosine * radius * 0.62;
     const tipY = centerY + sine * radius * 0.62;
     const leftAngle = angle + Math.PI * 0.82;
     const rightAngle = angle - Math.PI * 0.82;
-    context.fillStyle = "#A5E8F2";
+    context.fillStyle = palette.ice;
     context.beginPath();
     context.moveTo(tipX, tipY);
     context.lineTo(tipX + Math.cos(leftAngle) * 10, tipY + Math.sin(leftAngle) * 10);
@@ -1099,7 +1226,7 @@ function drawHeroCompass(canvas, direction, speed, gust, valid) {
     context.arc(centerX, centerY, 4, 0, Math.PI * 2);
     context.fill();
   } else {
-    context.fillStyle = "#7F8D99";
+    context.fillStyle = palette.faint;
     context.fillText("WAITING FOR WIND", centerX, height - 8);
   }
 }
@@ -1116,12 +1243,12 @@ function drawLinearGauge(canvas, value, config, valid) {
   context.font = "10px SFMono-Regular, Consolas, monospace";
   context.textBaseline = "middle";
   context.textAlign = "left";
-  context.fillStyle = "#9AA8B5";
+  context.fillStyle = palette.muted;
   context.fillText(config.label, left, 9);
   context.textAlign = "right";
-  context.fillStyle = valid ? config.color : "#7F8D99";
+  context.fillStyle = valid ? config.color : palette.faint;
   context.fillText(valid ? `${value.toFixed(1)} ${config.unit}` : `— ${config.unit}`, right, 9);
-  context.strokeStyle = "#3B4752";
+  context.strokeStyle = palette.lineStrong;
   context.lineWidth = 1;
   strokeLine(context, left, baseline, right, baseline);
   for (let index = 0; index <= divisions; index++) {
@@ -1129,13 +1256,13 @@ function drawLinearGauge(canvas, value, config, valid) {
     const x = left + ratio * (right - left);
     const major = index % (config === UV_GAUGE ? 3 : 1) === 0;
     context.strokeStyle = config === UV_GAUGE
-      ? ratio >= 0.75 ? "#FF5D6C" : ratio >= 0.5 ? "#F08A4B" : "#F2B84B"
-      : ratio >= 0.58 ? "#42D39A" : ratio >= 0.35 ? "#F2B84B" : "#FF5D6C";
+      ? ratio >= 0.75 ? palette.crimson : ratio >= 0.5 ? palette.orange : palette.amber
+      : ratio >= 0.58 ? palette.emerald : ratio >= 0.35 ? palette.amber : palette.crimson;
     context.globalAlpha = major ? 0.9 : 0.35;
     strokeLine(context, x, baseline - (major ? 9 : 5), x, baseline);
     if (major) {
       context.globalAlpha = 1;
-      context.fillStyle = "#7F8D99";
+      context.fillStyle = palette.faint;
       context.textAlign = "center";
       context.textBaseline = "top";
       const label = config.minimum + ratio * (config.maximum - config.minimum);
@@ -1180,7 +1307,7 @@ function drawWindRose(canvas, histogram, currentDirection) {
   const currentBin = Number.isFinite(currentDirection)
     ? Math.floor((((currentDirection % 360) + 360) % 360 + 11.25) / 22.5) % 16
     : -1;
-  context.strokeStyle = "#2A333D";
+  context.strokeStyle = palette.line;
   context.lineWidth = 1;
   for (let index = 0; index < COMPASS_RINGS.length; index++) {
     context.beginPath();
@@ -1192,7 +1319,7 @@ function drawWindRose(canvas, histogram, currentDirection) {
     const angle = (degrees - 90) * Math.PI / 180;
     const inner = radius + 3;
     const outer = radius + (major ? 9 : 6);
-    context.strokeStyle = major ? "#7F8D99" : "#3B4752";
+    context.strokeStyle = major ? palette.faint : palette.lineStrong;
     strokeLine(context,
       centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner,
       centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer);
@@ -1202,7 +1329,7 @@ function drawWindRose(canvas, histogram, currentDirection) {
     const inner = radius * 0.2;
     const outer = inner + (radius - inner) * (Number(bins[index]) || 0) / maximum;
     context.beginPath();
-    context.strokeStyle = index === currentBin ? "#67D5E8" : "#A5E8F2";
+    context.strokeStyle = index === currentBin ? palette.cyan : palette.ice;
     context.globalAlpha = index === currentBin ? 1 : 0.42;
     context.lineWidth = index === currentBin ? 8 : 6;
     context.lineCap = "butt";
@@ -1213,11 +1340,11 @@ function drawWindRose(canvas, histogram, currentDirection) {
   context.globalAlpha = 1;
   if (Number.isFinite(currentDirection)) {
     const angle = (currentDirection - 90) * Math.PI / 180;
-    context.strokeStyle = "#67D5E8";
+    context.strokeStyle = palette.cyan;
     context.lineWidth = 1.5;
     strokeLine(context, centerX, centerY, centerX + Math.cos(angle) * radius * 0.92, centerY + Math.sin(angle) * radius * 0.92);
   }
-  context.fillStyle = "#9AA8B5";
+  context.fillStyle = palette.muted;
   context.font = "10px SFMono-Regular, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
@@ -1226,13 +1353,11 @@ function drawWindRose(canvas, histogram, currentDirection) {
     context.fillText(CARDINAL_LABELS[index][0], centerX + Math.cos(angle) * (radius + 18), centerY + Math.sin(angle) * (radius + 18));
   }
   context.textAlign = "left";
-  context.fillStyle = "#7F8D99";
+  context.fillStyle = palette.faint;
   context.fillText(`MAX ${maximum}`, 4, 10);
   context.textAlign = "center";
   context.fillText(`${samples} SAMPLES · ${Number(histogram.coverage_s) || 0}s COVERAGE`, centerX, height - 8);
 }
-
-const canvasSurface = { context: null, width: 0, height: 0 };
 
 function prepareCanvas(canvas) {
   if (!canvas) return null;
@@ -1251,17 +1376,14 @@ function prepareCanvas(canvas) {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
   context.globalAlpha = 1;
-  canvasSurface.context = context;
-  canvasSurface.width = width;
-  canvasSurface.height = height;
-  return canvasSurface;
+  return { context, width, height };
 }
 
 function drawEmpty(canvas, message) {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { context, width, height } = prepared;
-  context.fillStyle = "#7F8D99";
+  context.fillStyle = palette.faint;
   context.font = "11px SFMono-Regular, Consolas, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
@@ -1279,911 +1401,3 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   const prepared = prepareCanvas(canvas);
   if (!prepared) return;
   const { context, width, height } = prepared;
-  const left = 48;
-  const right = width - (options.rightUnit ? 52 : 16);
-  const top = 24;
-  const bottom = height - 32;
-  let minTime = Math.min(...points.map(point => point.time));
-  let maxTime = Math.max(...points.map(point => point.time));
-  if (minTime === maxTime) {
-    minTime -= 30000;
-    maxTime += 30000;
-  }
-  let minValue = Infinity;
-  let maxValue = -Infinity;
-  let rightMinValue = Infinity;
-  let rightMaxValue = -Infinity;
-  for (const point of points) {
-    for (const item of series) {
-      const value = point[item.key];
-      if (!Number.isFinite(value)) continue;
-      if (item.axis === "right") {
-        rightMinValue = Math.min(rightMinValue, value);
-        rightMaxValue = Math.max(rightMaxValue, value);
-      } else {
-        minValue = Math.min(minValue, value);
-        maxValue = Math.max(maxValue, value);
-      }
-    }
-  }
-  const hasLeftValues = Number.isFinite(minValue) && Number.isFinite(maxValue);
-  const hasRightValues = Number.isFinite(rightMinValue) && Number.isFinite(rightMaxValue);
-  if (!hasLeftValues && !hasRightValues) {
-    drawEmpty(canvas, options.empty);
-    return;
-  }
-  if (!hasLeftValues) {
-    minValue = rightMinValue;
-    maxValue = rightMaxValue;
-  }
-  if (!hasRightValues) {
-    rightMinValue = minValue;
-    rightMaxValue = maxValue;
-  }
-  const sampleMinValue = minValue;
-  const sampleMaxValue = maxValue;
-  const padRange = (minimum, maximum) => {
-    const padding = (maximum - minimum) * 0.18 || 1;
-    return [minimum - padding, maximum + padding];
-  };
-  [minValue, maxValue] = padRange(minValue, maxValue);
-  [rightMinValue, rightMaxValue] = padRange(rightMinValue, rightMaxValue);
-  const x = time => left + (time - minTime) / (maxTime - minTime) * (right - left);
-  const y = (value, axis = "left") => {
-    const minimum = axis === "right" ? rightMinValue : minValue;
-    const maximum = axis === "right" ? rightMaxValue : maxValue;
-    return bottom - (value - minimum) / (maximum - minimum) * (bottom - top);
-  };
-
-  if (hasLeftValues && sampleMaxValue > sampleMinValue) {
-    const bandTop = y(sampleMaxValue);
-    const bandBottom = y(sampleMinValue);
-    context.fillStyle = series[0].color;
-    context.globalAlpha = 0.07;
-    fillRectangle(context, left, bandTop, right - left, bandBottom - bandTop);
-    context.globalAlpha = 0.38;
-    context.strokeStyle = series[0].color;
-    context.lineWidth = 1;
-    strokeLine(context, left, bandTop, right, bandTop);
-    strokeLine(context, left, bandBottom, right, bandBottom);
-    context.globalAlpha = 1;
-    context.fillStyle = "#9AA8B5";
-    context.font = "10px SFMono-Regular, Consolas, monospace";
-    context.textAlign = "left";
-    context.textBaseline = "top";
-    const decimals = Math.abs(sampleMaxValue - sampleMinValue) < 10 ? 1 : 0;
-    context.fillText(`MAX ${sampleMaxValue.toFixed(decimals)} · MIN ${sampleMinValue.toFixed(decimals)}`, left + 4, top + 3);
-  }
-
-  context.font = "10px SFMono-Regular, Consolas, monospace";
-  context.textBaseline = "middle";
-  for (let index = 0; index <= 8; index += 1) {
-    const ratio = index / 8;
-    const lineY = top + ratio * (bottom - top);
-    const value = maxValue - ratio * (maxValue - minValue);
-    context.beginPath();
-    context.strokeStyle = index % 2 === 0 ? "#2A333D" : "#171F27";
-    context.lineWidth = 1;
-    context.moveTo(left, lineY);
-    context.lineTo(right, lineY);
-    context.stroke();
-    if (index % 2 === 0) {
-      context.fillStyle = "#7F8D99";
-      context.textAlign = "right";
-      context.fillText(value.toFixed(Math.abs(maxValue - minValue) < 10 ? 1 : 0), left - 8, lineY);
-      if (options.rightUnit && hasRightValues) {
-        const rightValue = rightMaxValue - ratio * (rightMaxValue - rightMinValue);
-        context.textAlign = "left";
-        context.fillText(rightValue.toFixed(Math.abs(rightMaxValue - rightMinValue) < 10 ? 1 : 0), right + 8, lineY);
-      }
-    }
-  }
-  for (let index = 0; index <= 8; index++) {
-    const ratio = index / 8;
-    const lineX = left + ratio * (right - left);
-    context.strokeStyle = index % 4 === 0 ? "#2A333D" : "#171F27";
-    strokeLine(context, lineX, top, lineX, bottom);
-  }
-  context.fillStyle = "#9AA8B5";
-  context.textAlign = "left";
-  context.textBaseline = "middle";
-  context.fillText(options.unit, 4, 10);
-  if (options.rightUnit) {
-    context.textAlign = "right";
-    context.fillText(options.rightUnit, width - 4, 10);
-  }
-  context.textAlign = "center";
-  context.textBaseline = "top";
-  for (let index = 0; index <= 2; index += 1) {
-    const ratio = index / 2;
-    const time = minTime + ratio * (maxTime - minTime);
-    context.fillStyle = "#7F8D99";
-    context.fillText(formatAxisTime(time), left + ratio * (right - left), bottom + 12);
-  }
-
-  for (const item of series) {
-    context.beginPath();
-    let drawing = false;
-    for (const point of points) {
-      const value = point[item.key];
-      if (!Number.isFinite(value)) {
-        drawing = false;
-        continue;
-      }
-      const pointX = x(point.time);
-      const pointY = y(value, item.axis);
-      if (!drawing) {
-        context.moveTo(pointX, pointY);
-        drawing = true;
-      } else {
-        context.lineTo(pointX, pointY);
-      }
-    }
-    context.strokeStyle = item.color;
-    context.lineWidth = 1.7;
-    context.lineJoin = "round";
-    context.lineCap = "round";
-    context.stroke();
-    let last = null;
-    for (let index = points.length - 1; index >= 0; index--) {
-      if (Number.isFinite(points[index][item.key])) {
-        last = points[index];
-        break;
-      }
-    }
-    if (last) {
-      context.beginPath();
-      context.fillStyle = item.color;
-      context.arc(x(last.time), y(last[item.key], item.axis), 3, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
-}
-
-async function refreshEntity(id) {
-  if (MOCKUP) return;
-  const path = id.split("/").map(part => encodeURIComponent(part)).join("/");
-  const response = await fetch(`/${path}?detail=all`, { cache: "no-store", credentials: "same-origin" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  applyPayload(await response.json());
-}
-
-async function postEntity(path) {
-  const response = await fetch(path, { method: "POST", cache: "no-store", credentials: "same-origin" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-}
-
-function bindControls() {
-  document.querySelectorAll("[data-range]").forEach(button => {
-    button.addEventListener("click", () => {
-      selectedRange = Number(button.dataset.range);
-      document.querySelectorAll("[data-range]").forEach(item => item.classList.toggle("active", item === button));
-      queueRender();
-    });
-  });
-  const clear = byId("clearHistory");
-  if (clear) {
-    clear.addEventListener("click", () => {
-      if (MOCKUP) {
-        setText("controlStatus", "Mockup only · browser history is unchanged");
-        return;
-      }
-      if (!window.confirm("Clear the weather history stored in this browser?")) return;
-      history.length = 0;
-      frameEvents.length = 0;
-      weatherDirty = false;
-      lastSampleFrame = null;
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        return;
-      }
-      queueRender();
-    });
-  }
-  const offsetForm = byId("pressureOffsetForm");
-  if (offsetForm) {
-    offsetForm.addEventListener("submit", async event => {
-      event.preventDefault();
-      const input = byId("pressureOffsetInput");
-      const button = byId("pressureOffsetApply");
-      const value = Number(input && input.value);
-      if (!Number.isFinite(value) || value < -100 || value > 100) {
-        setText("controlStatus", "Pressure offset must be between −100 and +100 hPa");
-        return;
-      }
-      if (button) button.disabled = true;
-      try {
-        if (MOCKUP) {
-          applyPayload({ id: ENTITY.pressureOffset, value, state: `${value.toFixed(1)} hPa`, uom: "hPa" });
-          const absolute = numberFor("pressure");
-          if (Number.isFinite(absolute)) {
-            applyPayload({ id: ENTITY.pressureRelative, value: absolute + value, state: `${(absolute + value).toFixed(1)} hPa`, uom: "hPa" });
-          }
-          setText("controlStatus", "Mockup only · no device was changed");
-        } else {
-          await postEntity(`/number/${encodeURIComponent("Pressure Offset")}/set?value=${encodeURIComponent(value.toFixed(1))}`);
-          await refreshEntity(ENTITY.pressureOffset);
-          setText("controlStatus", "Pressure offset saved on the receiver");
-        }
-        queueRender();
-      } catch (error) {
-        setText("controlStatus", `Offset update failed: ${String(error && error.message ? error.message : error)}`);
-      } finally {
-        if (button) button.disabled = false;
-      }
-    });
-  }
-  const resetRecords = byId("resetRecords");
-  if (resetRecords) {
-    resetRecords.addEventListener("click", async () => {
-      if (MOCKUP) {
-        setText("controlStatus", "Mockup only · records are unchanged");
-        return;
-      }
-      if (!window.confirm("Clear all weather extrema and the since-reset rain total on the receiver?")) return;
-      resetRecords.disabled = true;
-      try {
-        await postEntity(`/button/${encodeURIComponent("Reset Weather Records")}/press`);
-        await fetchDeviceHistory();
-        setText("controlStatus", "Weather records cleared on the receiver");
-      } catch (error) {
-        setText("controlStatus", `Record reset failed: ${String(error && error.message ? error.message : error)}`);
-      } finally {
-        resetRecords.disabled = false;
-      }
-    });
-  }
-}
-
-function layoutDefaults() {
-  const collapsed = {};
-  for (const section of LAYOUT_SECTION_DEFAULTS) collapsed[section.id] = false;
-  return {
-    version: 1,
-    order: LAYOUT_SECTION_DEFAULTS.map(section => section.id),
-    collapsed
-  };
-}
-
-function layoutSavedMessage() {
-  if (!layoutStorageAvailable) return "Browser storage unavailable · session only";
-  return MOCKUP
-    ? "Mockup layout saved in this browser"
-    : "Layout saved in this browser · survives firmware updates on this origin";
-}
-
-function readLayoutState() {
-  const fallback = layoutDefaults();
-  let raw;
-  try {
-    raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
-  } catch {
-    layoutStorageAvailable = false;
-    return { value: fallback, restored: false };
-  }
-  if (!raw) return { value: fallback, restored: false };
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { value: fallback, restored: false };
-  }
-  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.order)) {
-    return { value: fallback, restored: false };
-  }
-  const order = [];
-  for (const id of parsed.order) {
-    if (LAYOUT_SECTION_DEFAULTS.some(section => section.id === id) && !order.includes(id)) order.push(id);
-  }
-  for (const section of LAYOUT_SECTION_DEFAULTS) {
-    if (!order.includes(section.id)) order.push(section.id);
-  }
-  const collapsed = {};
-  for (const section of LAYOUT_SECTION_DEFAULTS) {
-    collapsed[section.id] = Boolean(parsed.collapsed && parsed.collapsed[section.id]);
-  }
-  return { value: { version: 1, order, collapsed }, restored: true };
-}
-
-function writeLayoutState() {
-  const sections = [...document.querySelectorAll("#dashboardSections .dashboard-section")];
-  const collapsed = {};
-  for (const section of sections) collapsed[section.dataset.section] = section.classList.contains("collapsed");
-  const payload = {
-    version: 1,
-    order: sections.map(section => section.dataset.section),
-    collapsed
-  };
-  try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
-    layoutStorageAvailable = true;
-  } catch {
-    layoutStorageAvailable = false;
-  }
-  setText("layoutStatus", layoutSavedMessage());
-}
-
-function dashboardSections() {
-  return [...document.querySelectorAll("#dashboardSections .dashboard-section")];
-}
-
-function setSectionCollapsed(section, collapsed, save = true) {
-  section.classList.toggle("collapsed", collapsed);
-  const content = section.querySelector(".section-content");
-  if (content) content.hidden = collapsed;
-  const button = section.querySelector(".section-collapse");
-  if (button) {
-    button.textContent = collapsed ? "+" : "−";
-    button.setAttribute("aria-expanded", String(!collapsed));
-    button.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${section.dataset.title}`);
-  }
-  if (save) {
-    writeLayoutState();
-    queueRender();
-  }
-}
-
-function applyLayoutState(layout) {
-  const container = byId("dashboardSections");
-  if (!container) return;
-  for (const id of layout.order) {
-    const section = container.querySelector(`[data-section="${id}"]`);
-    if (section) container.appendChild(section);
-  }
-  for (const section of dashboardSections()) {
-    setSectionCollapsed(section, Boolean(layout.collapsed[section.dataset.section]), false);
-  }
-}
-
-function setLayoutEditing(enabled) {
-  if (!enabled && layoutDrag) finishLayoutDrag();
-  layoutEditing = enabled;
-  const root = document.querySelector(".app-shell");
-  if (root) root.classList.toggle("layout-editing", enabled);
-  const edit = byId("layoutEdit");
-  if (edit) {
-    edit.textContent = enabled ? "Done" : "Edit layout";
-    edit.setAttribute("aria-pressed", String(enabled));
-  }
-  for (const section of dashboardSections()) {
-    const handle = section.querySelector(".section-drag-handle");
-    if (handle) {
-      handle.tabIndex = enabled ? 0 : -1;
-      handle.setAttribute("aria-disabled", String(!enabled));
-    }
-  }
-  setText("layoutStatus", enabled
-    ? "Drag a handle, or focus one and use ↑ / ↓ · release to save"
-    : layoutSavedMessage());
-  queueRender();
-}
-
-function moveSection(section, direction) {
-  const sibling = direction < 0 ? section.previousElementSibling : section.nextElementSibling;
-  if (!sibling) return;
-  if (direction < 0) sibling.before(section);
-  else sibling.after(section);
-  const handle = section.querySelector(".section-drag-handle");
-  if (handle) handle.focus({ preventScroll: true });
-  writeLayoutState();
-  setText("layoutStatus", `${section.dataset.title} moved ${direction < 0 ? "up" : "down"} · ${layoutSavedMessage()}`);
-  queueRender();
-}
-
-function finishLayoutDrag() {
-  if (!layoutDrag) return;
-  const drag = layoutDrag;
-  layoutDrag = null;
-  drag.element.classList.remove("dragging");
-  document.body.classList.remove("section-dragging");
-  if (drag.active) {
-    writeLayoutState();
-    queueRender();
-  }
-}
-
-function bindLayoutDrag(handle, section) {
-  handle.addEventListener("pointerdown", event => {
-    if (!layoutEditing || layoutDrag || event.button !== 0) return;
-    event.preventDefault();
-    layoutDrag = {
-      element: section,
-      handle,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      active: false
-    };
-  });
-  document.addEventListener("pointermove", event => {
-    if (!layoutDrag || layoutDrag.handle !== handle || event.pointerId !== layoutDrag.pointerId) return;
-    const drag = layoutDrag;
-    if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return;
-    if (!drag.active) {
-      drag.active = true;
-      drag.element.classList.add("dragging");
-      document.body.classList.add("section-dragging");
-    }
-    event.preventDefault();
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".dashboard-section");
-    if (target && target !== drag.element && target.parentElement === drag.element.parentElement) {
-      const rectangle = target.getBoundingClientRect();
-      if (event.clientY < rectangle.top + rectangle.height / 2) target.before(drag.element);
-      else target.after(drag.element);
-    }
-    if (event.clientY < 70) window.scrollBy(0, -14);
-    else if (event.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
-  });
-  document.addEventListener("pointerup", event => {
-    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
-  });
-  document.addEventListener("pointercancel", event => {
-    if (layoutDrag && layoutDrag.handle === handle && event.pointerId === layoutDrag.pointerId) finishLayoutDrag();
-  });
-  handle.addEventListener("keydown", event => {
-    if (!layoutEditing || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    event.preventDefault();
-    moveSection(section, event.key === "ArrowUp" ? -1 : 1);
-  });
-}
-
-function enhanceLayout() {
-  const root = document.querySelector(".app-shell");
-  const first = root && root.querySelector(".status-strip");
-  if (!root || !first) return;
-  const container = document.createElement("div");
-  container.id = "dashboardSections";
-  container.className = "dashboard-sections";
-  first.before(container);
-  container.insertAdjacentHTML("beforebegin", `
-    <div class="layout-toolbar" role="group" aria-label="Dashboard layout controls">
-      <span class="layout-title">Dashboard layout</span>
-      <button id="layoutEdit" type="button" aria-pressed="false">Edit layout</button>
-      <button id="layoutExpand" type="button">Expand all</button>
-      <button id="layoutCollapse" type="button">Collapse all</button>
-      <button id="layoutReset" type="button">Reset layout</button>
-      <span id="layoutStatus" class="layout-status" aria-live="polite"></span>
-    </div>
-  `);
-
-  for (const definition of LAYOUT_SECTION_DEFAULTS) {
-    const original = root.querySelector(definition.selector);
-    if (!original) continue;
-    const section = document.createElement("section");
-    section.className = "dashboard-section";
-    section.dataset.section = definition.id;
-    section.dataset.title = definition.title;
-    section.innerHTML = `
-      <div class="section-chrome">
-        <button type="button" class="section-drag-handle" aria-disabled="true" tabindex="-1">⠿</button>
-        <span class="section-title"></span>
-        <button type="button" class="section-collapse" aria-expanded="true">−</button>
-      </div>
-      <div class="section-content"></div>
-    `;
-    section.querySelector(".section-title").textContent = definition.title;
-    const handle = section.querySelector(".section-drag-handle");
-    handle.setAttribute("aria-label", `Reorder ${definition.title}. Drag or use the up and down arrow keys.`);
-    handle.title = "Drag to reorder · arrow keys also work";
-    const collapse = section.querySelector(".section-collapse");
-    collapse.setAttribute("aria-label", `Collapse ${definition.title}`);
-    collapse.addEventListener("click", () => {
-      setSectionCollapsed(section, !section.classList.contains("collapsed"));
-    });
-    original.before(section);
-    section.querySelector(".section-content").appendChild(original);
-    container.appendChild(section);
-    bindLayoutDrag(handle, section);
-  }
-
-  byId("layoutEdit").addEventListener("click", () => setLayoutEditing(!layoutEditing));
-  byId("layoutExpand").addEventListener("click", () => {
-    for (const section of dashboardSections()) setSectionCollapsed(section, false, false);
-    writeLayoutState();
-    queueRender();
-  });
-  byId("layoutCollapse").addEventListener("click", () => {
-    for (const section of dashboardSections()) setSectionCollapsed(section, true, false);
-    writeLayoutState();
-    queueRender();
-  });
-  byId("layoutReset").addEventListener("click", () => {
-    if (!window.confirm("Reset section order and collapsed sections to the defaults?")) return;
-    applyLayoutState(layoutDefaults());
-    writeLayoutState();
-    setLayoutEditing(false);
-    queueRender();
-  });
-
-  const initial = readLayoutState();
-  applyLayoutState(initial.value);
-  setLayoutEditing(false);
-  if (!layoutStorageAvailable) setText("layoutStatus", layoutSavedMessage());
-  else if (initial.restored) {
-    setText("layoutStatus", MOCKUP
-      ? "Mockup layout restored from this browser"
-      : "Layout restored from this browser · survives firmware updates on this origin");
-  } else {
-    setText("layoutStatus", MOCKUP
-      ? "Mockup · layout changes save in this browser"
-      : "Default layout · changes save in this browser");
-  }
-}
-
-function bootstrap() {
-  const stockApp = document.querySelector("esp-app");
-  if (stockApp) stockApp.remove();
-  const root = document.createElement("main");
-  root.className = "app-shell";
-  root.innerHTML = `
-    <header class="topbar">
-      <div class="identity-block">
-        <div class="eyebrow">RX-01 · LOCAL TELEMETRY · 868.3 MHZ FSK</div>
-        <h1>BRESSER <span>/ 7-in-1</span></h1>
-        <p class="subtitle">XIAO ESP32-S3 · SX1262 receiver · ESPHome native telemetry · zero external services</p>
-      </div>
-      <div class="header-telemetry">
-        <div class="connection" aria-live="polite">
-          <span id="connectionDot" class="connection-dot"></span>
-          <span id="connectionText" class="connection-text">Connecting…</span>
-          <small id="connectionLast">Waiting for the first frame</small>
-        </div>
-        <div class="heartbeat" aria-label="868.3 MHz receiver frame heartbeat">
-          <span id="heartbeatDot" class="heartbeat-dot"></span>
-          <span class="heartbeat-label">RX FRAME</span>
-          <strong id="heartbeatAge">—</strong>
-          <span id="heartbeatState">WAITING</span>
-          <span id="heartbeatFrame">FRAME —</span>
-        </div>
-      </div>
-    </header>
-
-    <section class="hero-flight-deck" aria-label="Primary weather telemetry">
-      <article class="hero-instrument hero-temperature" data-weather-instrument>
-        <div class="instrument-heading"><span>01 / OUTDOOR</span><span>TEMP</span></div>
-        <div class="hero-temperature-row"><strong id="heroTemperature">—</strong><span>°C</span></div>
-        <dl class="hero-readouts">
-          <div><dt>Feels like</dt><dd><span id="heroFeelsLike">—</span> °C</dd></div>
-          <div><dt>Dew point</dt><dd><span id="heroDewPoint">—</span> °C</dd></div>
-          <div><dt>Humidity</dt><dd><span id="heroHumidity">—</span> %</dd></div>
-        </dl>
-      </article>
-      <article class="hero-instrument hero-wind" data-weather-instrument>
-        <div class="instrument-heading"><span>02 / WIND VECTOR</span><span>LIVE</span></div>
-        <div class="hero-wind-layout">
-          <canvas id="heroWindCompass" data-height="196" role="img" aria-label="Live wind direction compass with speed and gust arcs"></canvas>
-          <div class="hero-wind-data">
-            <div><strong id="heroWindSpeed">—</strong><span>m/s AVG</span></div>
-            <div><strong id="heroWindGust">—</strong><span>m/s GUST</span></div>
-            <p><span id="heroWindDirection">—</span> · <span id="heroWindDegrees">—</span></p>
-            <p>BEAUFORT <span id="heroWindForce">—</span></p>
-          </div>
-        </div>
-      </article>
-      <article class="hero-instrument hero-pressure" data-pressure-instrument>
-        <div class="instrument-heading"><span>03 / PRESSURE</span><span>3H</span></div>
-        <div class="hero-primary-readout"><strong id="heroPressure">—</strong><span>hPa REL</span></div>
-        <p id="heroPressureTendency" class="hero-tendency">—</p>
-        <p class="hero-secondary-readout">ABS <span id="heroPressureAbsolute">—</span> hPa</p>
-        <div class="hero-state-line"><span>STORM WATCH</span><strong id="heroStormWatch">—</strong></div>
-      </article>
-      <article class="hero-instrument hero-rain" data-weather-instrument>
-        <div class="instrument-heading"><span>04 / PRECIP</span><span>5 MIN</span></div>
-        <div class="hero-primary-readout"><strong id="heroRainRate">—</strong><span>mm/h RATE</span></div>
-        <dl class="hero-readouts">
-          <div><dt>Past 1 h</dt><dd><span id="heroRainTotal">—</span> mm</dd></div>
-          <div><dt>Event</dt><dd><span id="heroRainEvent">—</span> mm</dd></div>
-        </dl>
-        <div class="hero-state-line"><span>RAIN STATE</span><strong id="heroRainState">—</strong></div>
-      </article>
-    </section>
-
-    <section class="status-strip" aria-label="Station status">
-      <div class="status-item"><span class="status-label">Outdoor sensor</span><strong id="onlineState">—</strong></div>
-      <div class="status-item"><span class="status-label">Battery</span><strong id="batteryState">—</strong></div>
-      <div class="status-item"><span class="status-label">Last seen</span><strong id="lastSeenState">—</strong></div>
-      <div class="status-item"><span class="status-label">Transmitter</span><strong id="transmitterState">—</strong></div>
-      <div class="status-item"><span class="status-label">Pressure input</span><strong id="pressureState">—</strong></div>
-      <div class="status-item"><span class="status-label">Decoded link</span><strong id="linkState">—</strong></div>
-    </section>
-
-    <section class="metrics-grid" aria-label="Current weather measurements">
-      <article class="metric metric-primary" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Temperature</span><span class="metric-icon">01</span></div>
-        <div class="metric-value"><span id="temperatureValue">—</span><span id="temperatureUnit" class="metric-unit">°C</span></div>
-        <div id="temperatureFoot" class="metric-foot">Feels-like calculation uses valid formula domains</div>
-      </article>
-      <article class="metric" style="--accent: var(--emerald)" data-weather-instrument>
-        <div class="metric-head"><span>Feels like</span><span class="metric-icon">02</span></div>
-        <div class="metric-value"><span id="feelsLikeValue">—</span><span class="metric-unit">°C</span></div>
-        <div id="feelsLikeFoot" class="metric-foot">Wind chill · heat index · actual fallback</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Humidity</span><span class="metric-icon">03</span></div>
-        <div class="metric-value"><span id="humidityValue">—</span><span id="humidityUnit" class="metric-unit">%</span></div>
-        <div class="metric-foot">Relative humidity</div>
-      </article>
-      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
-        <div class="metric-head"><span>Dew point</span><span class="metric-icon">04</span></div>
-        <div class="metric-value"><span id="dewPointValue">—</span><span id="dewPointUnit" class="metric-unit">°C</span></div>
-        <div class="metric-foot">Calculated on the receiver</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Absolute humidity</span><span class="metric-icon">05</span></div>
-        <div class="metric-value"><span id="absoluteHumidityValue">—</span><span id="absoluteHumidityUnit" class="metric-unit">g/m³</span></div>
-        <div class="metric-foot">From temperature + relative humidity</div>
-      </article>
-      <article class="metric" style="--accent: var(--ice)" data-weather-instrument>
-        <div class="metric-head"><span>Dew-point spread</span><span class="metric-icon">06</span></div>
-        <div class="metric-value"><span id="dewPointSpreadValue">—</span><span id="dewPointSpreadUnit" class="metric-unit">°C</span></div>
-        <div id="dewPointSpreadFoot" class="metric-foot">Temperature − dew point</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Wind average</span><span class="metric-icon">07</span></div>
-        <div class="metric-value"><span id="windSpeedValue">—</span><span id="windSpeedUnit" class="metric-unit">m/s</span></div>
-        <div id="windSpeedFoot" class="metric-foot">Average wind</div>
-      </article>
-      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
-        <div class="metric-head"><span>Wind gust</span><span class="metric-icon">08</span></div>
-        <div class="metric-value"><span id="windGustValue">—</span><span id="windGustUnit" class="metric-unit">m/s</span></div>
-        <div class="metric-foot">Latest reported gust</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Wind force</span><span class="metric-icon">09</span></div>
-        <div class="metric-value"><span id="windForceValue">—</span><span class="metric-unit">Bft</span></div>
-        <div class="metric-foot">Beaufort estimate</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Rain counter</span><span class="metric-icon">10</span></div>
-        <div class="metric-value"><span id="rainValue">—</span><span id="rainUnit" class="metric-unit">mm</span></div>
-        <div class="metric-foot">Station total · not a rate</div>
-      </article>
-      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
-        <div class="metric-head"><span>UV index</span><span class="metric-icon">11</span></div>
-        <div class="metric-value"><span id="uvValue">—</span><span class="metric-unit">UVI</span></div>
-        <div class="metric-foot">Current exposure index</div>
-      </article>
-      <article class="metric" style="--accent: var(--amber)" data-weather-instrument>
-        <div class="metric-head"><span>Illuminance</span><span class="metric-icon">12</span></div>
-        <div class="metric-value"><span id="illuminanceValue">—</span><span id="illuminanceUnit" class="metric-unit">lx</span></div>
-        <div id="illuminanceFoot" class="metric-foot">—</div>
-      </article>
-      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
-        <div class="metric-head"><span>RF signal</span><span class="metric-icon">13</span></div>
-        <div class="metric-value"><span id="signalValue">—</span><span id="signalUnit" class="metric-unit">dBm</span></div>
-        <div class="metric-foot"><span id="signalQuality">—</span> · receiver RSSI</div>
-        <div class="signal-meter"><span id="signalBar"></span></div>
-      </article>
-      <article class="metric" style="--accent: var(--emerald)" data-rf-instrument>
-        <div class="metric-head"><span>Frames received</span><span class="metric-icon">14</span></div>
-        <div class="metric-value"><span id="framesValue">—</span><span class="metric-unit">frames</span></div>
-        <div class="metric-foot">Raw 868 MHz packets since boot</div>
-      </article>
-      <article class="metric" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Rain rate 5 min</span><span class="metric-icon">15</span></div>
-        <div class="metric-value"><span id="rainRateValue">—</span><span id="rainRateUnit" class="metric-unit">mm/h</span></div>
-        <div id="rainRateFoot" class="metric-foot">Rolling counter deltas</div>
-      </article>
-      <article class="metric metric-compact" style="--accent: var(--cyan)" data-weather-instrument>
-        <div class="metric-head"><span>Wind mean 10 min</span><span class="metric-icon">16</span></div>
-        <div class="metric-value"><span id="windAverageValue">—</span><span id="windAverageUnit" class="metric-unit">m/s</span></div>
-        <div id="windAverageFoot" class="metric-foot">Rolling window</div>
-      </article>
-      <article class="metric metric-compact" style="--accent: var(--amber)" data-weather-instrument>
-        <div class="metric-head"><span>Gust factor</span><span class="metric-icon">17</span></div>
-        <div class="metric-value"><span id="gustFactorValue">—</span><span class="metric-unit">ratio</span></div>
-        <div id="gustFactorFoot" class="metric-foot">Maximum gust ÷ mean wind</div>
-      </article>
-      <article class="metric metric-compact" style="--accent: var(--emerald)" data-rf-instrument>
-        <div class="metric-head"><span>Estimated frame loss</span><span class="metric-icon">18</span></div>
-        <div class="metric-value"><span id="frameLossValue">—</span><span id="frameLossUnit" class="metric-unit">%</span></div>
-        <div id="frameLossFoot" class="metric-foot">Decoded frames only</div>
-      </article>
-      <article class="metric metric-wide" style="--accent: var(--ice)" data-pressure-instrument>
-        <div class="metric-head"><span>Pressure</span><span class="metric-icon">19</span></div>
-        <div class="metric-value"><span id="pressureValue">—</span><span id="pressureUnit" class="metric-unit">hPa</span></div>
-        <div id="pressureTrendFoot" class="metric-foot">Selected source via openHAB MQTT</div>
-      </article>
-    </section>
-
-    <section class="panel-grid">
-      <article class="panel" data-weather-instrument>
-        <div class="panel-heading"><h2>Wind direction</h2><span>live compass</span></div>
-        <div class="compass-layout">
-          <svg class="compass" viewBox="0 0 200 200" role="img" aria-label="Wind direction compass">
-            <circle class="compass-ring" cx="100" cy="100" r="86"></circle>
-            <path class="compass-tick" d="M100 14v12M100 174v12M14 100h12M174 100h12M39 39l8 8M153 153l8 8M39 161l8-8M153 47l8-8"></path>
-            <g id="compassFineTicks" class="compass-fine-ticks"></g>
-            <text class="compass-label" x="100" y="34">N</text>
-            <text class="compass-label" x="170" y="105">E</text>
-            <text class="compass-label" x="100" y="178">S</text>
-            <text class="compass-label" x="30" y="105">W</text>
-            <g id="compassArrow" class="compass-arrow">
-              <path d="M100 42 L113 106 L100 96 L87 106 Z"></path>
-              <circle cx="100" cy="100" r="7"></circle>
-            </g>
-          </svg>
-          <div class="compass-readout">
-            <strong id="compassDirection" class="compass-direction">—</strong>
-            <span id="compassDegrees" class="compass-degrees">Waiting for direction</span>
-            <span class="compass-caption">Direction reported by the outdoor station</span>
-            <span id="compassAverage" class="compass-caption">10 min circular mean and gust factor need more samples</span>
-          </div>
-        </div>
-      </article>
-      <article class="panel" data-weather-instrument>
-        <div class="panel-heading"><h2>Wind rose</h2><span>16 sectors · past 5 min</span></div>
-        <canvas id="windRoseChart" role="img" aria-label="Five-minute wind direction histogram"></canvas>
-        <p class="panel-footnote">Bar length shows sample count per direction. The cyan sector is the latest reported direction.</p>
-      </article>
-      <article class="panel" data-weather-instrument>
-        <div class="panel-heading"><h2>UV exposure</h2><span>0–12+ index</span></div>
-        <div class="uv-value"><strong id="uvPanelValue">—</strong><span>UVI</span></div>
-        <canvas id="uvGaugeChart" class="gauge-canvas" data-height="92" role="img" aria-label="UV index gauge from zero to twelve"></canvas>
-        <div class="uv-track"><span id="uvMarker" class="uv-marker"></span></div>
-        <div class="uv-scale"><span>0</span><span>3</span><span>6</span><span>8</span><span>11+</span></div>
-        <p id="uvCategory" class="uv-category">Waiting for UV data</p>
-      </article>
-      <article class="panel" data-weather-instrument>
-        <div class="panel-heading"><h2>Rain monitor</h2><span>rate · event · counter</span></div>
-        <div class="rain-value"><strong id="rainPanelValue">—</strong><span id="rainPanelUnit">mm</span></div>
-        <p id="rainAnalytics" class="rain-delta">Waiting for rain counter samples</p>
-        <dl class="data-list">
-          <div><dt>Past 60 min total</dt><dd><span id="rainTotal1hValue">—</span> mm</dd></div>
-          <div><dt>Since manual reset</dt><dd><span id="rainTotalResetValue">—</span> mm</dd></div>
-          <div><dt>1 h average rate</dt><dd><span id="rainRate1hValue">—</span> mm/h</dd></div>
-        </dl>
-        <p id="rainDelta" class="rain-delta">Session delta appears after two rain samples</p>
-        <div class="mini-meter"><span style="width: 100%; background: var(--cyan)"></span></div>
-        <div class="meter-caption"><span>Counter</span><span>openHAB → totals &amp; history</span></div>
-      </article>
-      <article class="panel" data-pressure-instrument>
-        <div class="panel-heading"><h2>Pressure &amp; tendency</h2><span>openHAB → MQTT</span></div>
-        <div class="pressure-comparison">
-          <div><span>Absolute</span><div class="rain-value"><strong id="pressurePanelValue">—</strong><span>hPa</span></div></div>
-          <div><span>Relative</span><div class="rain-value"><strong id="pressureRelativeValue">—</strong><span>hPa</span></div></div>
-        </div>
-        <p class="pressure-offset-readout">Configured offset <strong id="pressureOffsetValue">—</strong></p>
-        <p id="pressurePanelTendency" class="rain-delta">Waiting for fresh pressure history</p>
-        <div class="mini-meter"><span id="pressureTrendBar"></span></div>
-        <div class="meter-caption"><span>−6 hPa</span><span>3 h regression · +6 hPa</span></div>
-        <form id="pressureOffsetForm" class="control-row">
-          <label for="pressureOffsetInput">Offset hPa</label>
-          <input id="pressureOffsetInput" type="number" min="-100" max="100" step="0.1" value="0.0" inputmode="decimal">
-          <button id="pressureOffsetApply" type="submit">Apply</button>
-        </form>
-      </article>
-      <article class="panel records-panel">
-        <div class="panel-heading"><h2>Weather records</h2><span>since boot / manual reset</span></div>
-        <div id="recordsList" class="records-list"></div>
-        <button id="resetRecords" class="record-reset" type="button">Reset receiver records</button>
-      </article>
-    </section>
-    <p id="controlStatus" class="control-status" aria-live="polite"></p>
-
-    <section class="charts-section">
-      <div class="section-heading">
-        <div><div class="section-kicker">Trends</div><h2>Real receiver data</h2><p>Samples are collected from live entity updates, never generated demo data.</p></div>
-        <div class="range-buttons" aria-label="Chart time range">
-          <button type="button" data-range="900000">15 min</button>
-          <button type="button" data-range="3600000" class="active">1 hour</button>
-          <button type="button" data-range="0">All</button>
-        </div>
-      </div>
-      <div class="charts-grid">
-        <article class="chart-card" data-weather-instrument>
-          <div class="chart-heading"><h3>Temperature · feels like · dew point</h3><span id="climateNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Temperature</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Feels like</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew point</span></div>
-          <canvas id="climateChart" role="img" aria-label="Temperature, feels-like and dew point trend chart"></canvas>
-        </article>
-        <article class="chart-card" data-weather-instrument>
-          <div class="chart-heading"><h3>Wind average &amp; gust</h3><span id="windNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Average</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--amber)"></span>Gust</span></div>
-          <canvas id="windChart" role="img" aria-label="Wind speed and gust trend chart"></canvas>
-        </article>
-        <article class="chart-card" data-weather-instrument>
-          <div class="chart-heading"><h3>Relative humidity</h3><span id="humidityNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>Humidity</span></div>
-          <canvas id="humidityChart" role="img" aria-label="Relative humidity trend chart"></canvas>
-        </article>
-        <article class="chart-card" data-weather-instrument>
-          <div class="chart-heading"><h3>Absolute humidity · dew-point spread</h3><span id="moistureNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute humidity</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Dew-point spread</span></div>
-          <canvas id="moistureChart" role="img" aria-label="Absolute humidity and dew-point spread trend chart"></canvas>
-        </article>
-        <article class="chart-card" data-pressure-instrument>
-          <div class="chart-heading"><h3>Absolute &amp; relative pressure · XIAO 5 min</h3><span id="pressureNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Absolute</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--ice)"></span>Relative</span></div>
-          <canvas id="pressureChart" role="img" aria-label="Absolute and relative pressure history from the XIAO"></canvas>
-        </article>
-        <article class="chart-card" data-weather-instrument>
-          <div class="chart-heading"><h3>Rain · XIAO 5 min aggregates</h3><span id="rainHistoryNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--cyan)"></span>Rain per bucket</span></div>
-          <canvas id="rainHistoryChart" role="img" aria-label="Rain history from the XIAO"></canvas>
-        </article>
-        <article class="chart-card" data-rf-instrument>
-          <div class="chart-heading"><h3>RF signal · estimated frame loss</h3><span id="rfNow" class="chart-now">—</span></div>
-          <div class="chart-legend"><span class="legend-item"><span class="legend-dot" style="--legend: var(--emerald)"></span>RSSI</span><span class="legend-item"><span class="legend-dot" style="--legend: var(--orange)"></span>Estimated loss</span></div>
-          <canvas id="rfChart" role="img" aria-label="RSSI and estimated frame loss trend chart"></canvas>
-        </article>
-      </div>
-      <p id="deviceHistoryStatus" class="chart-footnote">Loading XIAO history…</p>
-      <p id="historyNote" class="chart-footnote">Browser charts hold up to 720 real samples; the XIAO keeps bounded raw and five-minute buffers. Use openHAB persistence for long-term charts and alerts.</p>
-    </section>
-
-    <section class="bottom-grid">
-      <article class="panel">
-        <div class="panel-heading"><h2>Weather indicators</h2><span>automatic</span></div>
-        <div id="alertsList" class="alerts-list" aria-live="polite"></div>
-      </article>
-      <article class="panel" data-rf-instrument>
-        <div class="panel-heading"><h2>Receiver diagnostics</h2><span>RF &amp; decoder health</span></div>
-        <dl class="diagnostics-list">
-          <div><dt>Frames</dt><dd id="diagnosticFrames">—</dd></div>
-          <div><dt>Recent rate</dt><dd id="diagnosticRate">—</dd></div>
-          <div><dt>RSSI</dt><dd id="diagnosticRssi">—</dd></div>
-          <div><dt>Receiver uptime</dt><dd id="diagnosticUptime">—</dd></div>
-          <div><dt>Transmitter ID</dt><dd id="diagnosticTransmitter">—</dd></div>
-          <div><dt>Transmitter status</dt><dd id="diagnosticTransmitterStatus">—</dd></div>
-          <div><dt>Last seen</dt><dd id="diagnosticLastSeen">—</dd></div>
-          <div><dt>Unknown devices</dt><dd id="diagnosticUnknown">—</dd></div>
-          <div><dt>Decoded frames</dt><dd id="diagnosticDecoded">—</dd></div>
-          <div><dt>Estimated loss</dt><dd id="diagnosticLoss">—</dd></div>
-          <div><dt>Interval jitter</dt><dd id="diagnosticJitter">—</dd></div>
-          <div><dt>Pressure tendency</dt><dd id="diagnosticPressure">—</dd></div>
-          <div><dt>Relative pressure</dt><dd id="diagnosticPressureRelative">—</dd></div>
-          <div><dt>Sustained offline</dt><dd id="diagnosticLinkOffline">—</dd></div>
-          <div><dt>Plausibility</dt><dd id="diagnosticPlausibility">—</dd></div>
-          <div><dt>XIAO history</dt><dd id="diagnosticHistory">—</dd></div>
-        </dl>
-        <div class="panel-subheading">RSSI · live receiver gauge</div>
-        <canvas id="rssiGaugeChart" class="gauge-canvas gauge-canvas-compact" data-height="72" role="img" aria-label="Receiver RSSI gauge from minus 100 to minus 40 dBm"></canvas>
-        <details class="raw-frame"><summary>Last raw 868 MHz frame</summary><code id="rawFrame">—</code></details>
-        <button id="clearHistory" class="clear-button" type="button">Clear browser history</button>
-      </article>
-    </section>
-
-    <footer class="footer"><span>ESPHome · local CSS/JS · SSE + REST · /api/bresser/history</span><span>Long-term persistence and automations: openHAB Main UI</span></footer>
-  `;
-  document.body.appendChild(root);
-  document.title = MOCKUP ? "Bresser dashboard · HTML mockup" : "Bresser dashboard · Live";
-  buildCompassTicks();
-  startHeartbeatClock();
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") return;
-    updateHeartbeat();
-    queueRender();
-    scheduleInstrumentAnimation();
-  });
-  if (reducedMotionQuery) {
-    const motionPreferenceChanged = () => {
-      startHeartbeatClock();
-      scheduleInstrumentAnimation();
-    };
-    if (typeof reducedMotionQuery.addEventListener === "function") reducedMotionQuery.addEventListener("change", motionPreferenceChanged);
-    else if (typeof reducedMotionQuery.addListener === "function") reducedMotionQuery.addListener(motionPreferenceChanged);
-  }
-  enhanceLayout();
-  bindControls();
-  if (MOCKUP) {
-    receiverUptime = 2 * 86400 + 3 * 3600 + 24 * 60;
-    for (const payload of window.BRESSER_DASHBOARD_MOCKUP_ENTITIES__ || []) applyPayload(payload);
-    connectEvents();
-    fetchDeviceHistory();
-  } else {
-    connectEvents();
-    fetchDeviceHistory();
-    setInterval(fetchDeviceHistory, 60000);
-    setTimeout(() => {
-      if (state.size === 0) pollAll();
-    }, 1800);
-    setInterval(() => {
-      if (!eventSource || eventSource.readyState !== EventSource.OPEN) pollAll();
-    }, 15000);
-  }
-  window.addEventListener("resize", queueRender);
-  queueRender();
-}
-
-bootstrap();

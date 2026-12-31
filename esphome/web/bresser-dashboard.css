@@ -1,3 +1,25 @@
+/* Light theme: higher specificity than :root, so it wins when JS sets data-theme="light".
+   Kept above :root so tooling that scans token definitions sees the dark defaults last. */
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F2F5F7;
+  --surface: #FFFFFF;
+  --raised: #EAEFF3;
+  --well: #E2E8EE;
+  --line: #C7D0D8;
+  --line-strong: #A9B6C0;
+  --text: #16202A;
+  --muted: #44566A;
+  --faint: #5A6B7C;
+  --cyan: #0B7285;
+  --ice: #0C8599;
+  --amber: #B45309;
+  --orange: #C2410C;
+  --emerald: #047857;
+  --crimson: #BE123C;
+  --neutral: #475569;
+}
+
 :root {
   color-scheme: dark;
   --bg: #0B0F14;
@@ -636,12 +658,20 @@ h1 span {
 }
 
 .metrics-grid,
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Panels hug their own content instead of stretching to the tallest sibling in the
+   row — this removes the large empty area under the pressure offset editor. */
 .panel-grid,
-.charts-grid,
 .bottom-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px;
+  align-items: start;
 }
 
 .metrics-grid,
@@ -1662,4 +1692,119 @@ h1 span {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Settings dropdown in the layout toolbar */
+.layout-toolbar {
+  position: sticky;
+}
+
+.layout-toolbar select {
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--raised);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.settings-panel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 24px));
+  max-height: 70vh;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+
+.settings-group {
+  margin: 0 0 10px;
+  padding: 0 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.settings-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-option input[type="checkbox"],
+.settings-option input[type="radio"] {
+  min-height: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.settings-option select {
+  margin-left: auto;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.settings-note {
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+/* Compact density */
+body.compact .app-shell {
+  padding: 10px;
+}
+
+body.compact .metric {
+  min-height: 84px;
+  padding: 8px 10px;
+}
+
+body.compact .metric-value {
+  margin: 4px 0 2px;
+  font-size: 22px;
+}
+
+body.compact .metric-primary .metric-value {
+  font-size: 30px;
+}
+
+body.compact .panel {
+  padding: 8px 10px;
+}
+
+body.compact .panel-heading {
+  min-height: 20px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+}
+
+body.compact .hero-instrument {
+  padding: 10px 12px;
 }
