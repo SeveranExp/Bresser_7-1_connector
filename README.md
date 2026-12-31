@@ -2,7 +2,7 @@
   <img src="docs/images/bresser-7in1-station.jpg" alt="Bresser x-in-1 weather station: outdoor sensor and base station" width="720"/>
 </p>
 
-<h1 align="center">🌦️ Bresser 7-in-1 → ESPHome → openHAB</h1>
+<h1 align="center">🌦️ Bresser x-in-1 → ESPHome → openHAB</h1>
 
 <p align="center">
   <strong>Turn an RF-only weather station into a local analytics node and live dashboard.</strong><br/>
