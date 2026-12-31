@@ -27,6 +27,10 @@ class BresserAnalytics {
   static constexpr uint32_t RAIN_EVENT_CLEAR_MS = 10 * 60 * 1000;
   static constexpr uint32_t PRESSURE_WINDOW_MS = 3 * 60 * 60 * 1000;
   static constexpr uint32_t PRESSURE_STALE_MS = 15 * 60 * 1000;
+  static constexpr uint32_t CLOUD_COVER_STALE_MS = 90 * 60 * 1000;
+  static constexpr uint32_t FORECAST_MIN_HISTORY_MS = 150 * 60 * 1000;
+  static constexpr uint32_t FORECAST_REEVAL_MS = 10 * 60 * 1000;
+  static constexpr float FORECAST_DEADBAND_HPA = 0.3f;
   static constexpr uint32_t AGGREGATE_INTERVAL_S = 300;
 
   struct WeatherSample {
@@ -101,6 +105,9 @@ class BresserAnalytics {
     uint16_t pressure_relative_count{0};
     uint16_t rssi_count{0};
     uint16_t sample_count{0};
+    float wind_dir_sin_sum{0};
+    float wind_dir_cos_sum{0};
+    uint16_t wind_dir_count{0};
   };
 
   struct PressureSample {
@@ -441,6 +448,67 @@ class BresserAnalytics {
     return storm_watch_;
   }
 
+  // --- Cloud cover (MQTT/openHAB feed, 90 min staleness) ---
+  void process_cloud_cover(float percent, uint32_t now_ms, uint32_t epoch_s) {
+    if (!std::isfinite(percent) || percent < 0.0f || percent > 100.0f) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    update_time_(now_ms, epoch_s);
+    have_cloud_cover_ = true;
+    last_cloud_cover_ = percent;
+    last_cloud_cover_ms_ = now_ms;
+  }
+
+  bool cloud_cover_stale() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_cloud_cover_) return true;
+    return static_cast<uint32_t>(now_ms_ - last_cloud_cover_ms_) > CLOUD_COVER_STALE_MS;
+  }
+
+  float cloud_cover() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!have_cloud_cover_ || cloud_cover_stale_()) return NAN;
+    return last_cloud_cover_;
+  }
+
+  // --- Wind shift over 6 h: STEADY / VEERING / BACKING ---
+  std::string wind_shift_6h() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return wind_shift_6h_();
+  }
+
+  // --- Temperature rate over the last hour (degC/h) ---
+  float temperature_rate_1h() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return temperature_rate_1h_();
+  }
+
+  // --- Local forecasting: Sager primary, Zambretti fallback ---
+  float forecast_code() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return forecast_code_();
+  }
+
+  std::string weather_forecast() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return weather_forecast_();
+  }
+
+  std::string forecast_source() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return forecast_source_();
+  }
+
+  // --- Microclimate nowcasts ---
+  bool fog_risk() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return fog_risk_();
+  }
+
+  bool frost_risk() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return frost_risk_();
+  }
+
   float raw_sample_count() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return static_cast<float>(raw_count_);
@@ -751,6 +819,12 @@ class BresserAnalytics {
 
   void add_weather_aggregate_(const WeatherSample &sample, float rain_delta) {
     AggregateSample &aggregate = aggregate_for_(sample.epoch_s);
+    if (std::isfinite(sample.wind_direction) && std::isfinite(sample.wind_speed) && sample.wind_speed >= 1.0f) {
+      const double rad = sample.wind_direction * PI / 180.0;
+      aggregate.wind_dir_sin_sum += static_cast<float>(std::sin(rad));
+      aggregate.wind_dir_cos_sum += static_cast<float>(std::cos(rad));
+      aggregate.wind_dir_count++;
+    }
     add_sum_(aggregate.temperature_sum, aggregate.temperature_count, sample.temperature);
     add_sum_(aggregate.humidity_sum, aggregate.humidity_count, sample.humidity);
     add_sum_(aggregate.wind_sum, aggregate.wind_count, sample.wind_speed);
@@ -1206,6 +1280,320 @@ class BresserAnalytics {
     if (tendency > -2.0f || !still_confirmed) storm_watch_ = false;
   }
 
+
+  // --- cloud cover ---
+  bool cloud_cover_stale_() const {
+    if (!have_cloud_cover_) return true;
+    return static_cast<uint32_t>(now_ms_ - last_cloud_cover_ms_) > CLOUD_COVER_STALE_MS;
+  }
+
+  float cloud_cover_now_() const {
+    if (!have_cloud_cover_ || cloud_cover_stale_()) return NAN;
+    return last_cloud_cover_;
+  }
+
+  // --- circular helpers ---
+  static float circular_mean_deg_(float sin_sum, float cos_sum, uint16_t count) {
+    if (count == 0) return NAN;
+    const double mean = std::atan2(sin_sum / count, cos_sum / count) * 180.0 / PI;
+    return static_cast<float>((mean + 360.0) - std::floor((mean + 360.0) / 360.0) * 360.0);
+  }
+
+  float aggregate_wind_mean_(uint32_t min_age_s, uint32_t max_age_s) const {
+    float sin_sum = 0, cos_sum = 0;
+    uint32_t count = 0;
+    for (size_t i = 0; i < aggregate_count_; i++) {
+      const AggregateSample &agg = aggregate_at_(i);
+      if (agg.wind_dir_count == 0) continue;
+      const uint32_t age = epoch_s_ > agg.epoch_s ? epoch_s_ - agg.epoch_s : 0;
+      if (age < min_age_s || age > max_age_s) continue;
+      sin_sum += agg.wind_dir_sin_sum;
+      cos_sum += agg.wind_dir_cos_sum;
+      count += agg.wind_dir_count;
+    }
+    if (count == 0) return NAN;
+    return circular_mean_deg_(sin_sum, cos_sum, static_cast<uint16_t>(std::min<uint32_t>(count, 65535)));
+  }
+
+  std::string wind_shift_6h_() const {
+    if (wind_speed_average_(60 * 60 * 1000, 60 * 1000) < 1.0f || !std::isfinite(wind_speed_average_(60 * 60 * 1000, 60 * 1000))) {
+      // calm or unknown wind: vane is parked, report steady
+      const float avg = wind_speed_average_(60 * 60 * 1000, 60 * 1000);
+      if (!std::isfinite(avg) || avg < 1.0f) return "STEADY";
+    }
+    const float recent = aggregate_wind_mean_(0, 60 * 60);
+    const float past = aggregate_wind_mean_(180 * 60, 360 * 60);
+    if (!std::isfinite(recent) || !std::isfinite(past)) return "STEADY";
+    float shift = recent - past;
+    while (shift > 180.0f) shift -= 360.0f;
+    while (shift < -180.0f) shift += 360.0f;
+    if (shift >= 30.0f) return "VEERING";
+    if (shift <= -30.0f) return "BACKING";
+    return "STEADY";
+  }
+
+  float temperature_rate_1h_() const {
+    // linear slope over raw samples within the last 75 min, needing >= 45 min span
+    size_t count = 0;
+    uint32_t first_time = now_ms_, last_time = 0;
+    double mean_x = 0, mean_y = 0;
+    for (size_t i = 0; i < raw_count_; i++) {
+      const WeatherSample &sample = raw_at_(i);
+      if (!within_(sample.time_ms, now_ms_, 75 * 60 * 1000)) continue;
+      if (!std::isfinite(sample.temperature)) continue;
+      if (count == 0) first_time = sample.time_ms;
+      last_time = sample.time_ms;
+      mean_x += static_cast<double>(sample.time_ms - first_time) / 3600000.0;
+      mean_y += sample.temperature;
+      count++;
+    }
+    if (count < 2) return NAN;
+    const uint32_t span = static_cast<uint32_t>(last_time - first_time);
+    if (span < 45 * 60 * 1000) return NAN;
+    mean_x /= count;
+    mean_y /= count;
+    double num = 0, den = 0;
+    for (size_t i = 0; i < raw_count_; i++) {
+      const WeatherSample &sample = raw_at_(i);
+      if (!within_(sample.time_ms, now_ms_, 75 * 60 * 1000) || !std::isfinite(sample.temperature)) continue;
+      const double x = static_cast<double>(sample.time_ms - first_time) / 3600000.0 - mean_x;
+      num += x * (sample.temperature - mean_y);
+      den += x * x;
+    }
+    if (den <= 0) return NAN;
+    const float slope = static_cast<float>(num / den);
+    return std::isfinite(slope) ? slope : NAN;
+  }
+
+  float latest_temperature_() const {
+    for (size_t i = raw_count_; i > 0; i--) {
+      const WeatherSample &sample = raw_at_(i - 1);
+      if (std::isfinite(sample.temperature)) return sample.temperature;
+    }
+    return NAN;
+  }
+
+  // --- forecasting ---
+  bool forecast_ready_() const {
+    if (pressure_stale_()) return false;
+    float slope = NAN;
+    if (!pressure_slope_(FORECAST_MIN_HISTORY_MS, 4, slope)) return false;
+    return std::isfinite(slope);
+  }
+
+  static int wind_dir_index_(float degrees) {
+    if (!std::isfinite(degrees)) return -1;
+    float d = degrees;
+    while (d < 0) d += 360.0f;
+    while (d >= 360.0f) d -= 360.0f;
+    return static_cast<int>(std::lround(d / 22.5f)) % 16;
+  }
+
+  bool warm_half_year_() const {
+    if (!valid_epoch_(epoch_s_)) return true;
+    // calendar month from epoch (UTC): Apr-Sep = warm half-year
+    const uint32_t days = epoch_s_ / 86400;
+    const uint32_t year = 1970 + days / 365;  // approximation is fine for month extraction below
+    (void) year;
+    // compute month via civil-from-days
+    const uint32_t z = days + 719468;
+    const uint32_t era = z / 146097;
+    const uint32_t doe = z - era * 146097;
+    const uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const uint32_t y = yoe + era * 400;
+    const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const uint32_t mp = (5 * doy + 2) / 153;
+    const uint32_t month = mp < 10 ? mp + 3 : mp - 9;
+    (void) y;
+    return month >= 4 && month <= 9;
+  }
+
+  // Zambretti wind-direction pressure offset (hPa), northern hemisphere.
+  // Southerly/westerly winds accompany unsettled weather (negative offset).
+  static float zambretti_wind_offset_(int dir_index, bool warm) {
+    if (dir_index < 0) return 0.0f;
+    static const float cool[16] = {2.0f, 1.5f, 0.5f, -0.5f, -1.5f, -2.5f, -3.0f, -2.5f,
+                                    -1.5f, -0.5f, 0.5f, 1.5f, 2.0f, 2.5f, 3.0f, 2.5f};
+    static const float warm_t[16] = {1.0f, 0.5f, 0.0f, -0.5f, -1.0f, -1.5f, -2.0f, -1.5f,
+                                      -1.0f, -0.5f, 0.0f, 0.5f, 1.0f, 1.5f, 1.5f, 1.0f};
+    return warm ? warm_t[dir_index] : cool[dir_index];
+  }
+
+  static const char *zambretti_text_(int code) {
+    static const char *texts[26] = {
+      "Settled fine", "Fine, becoming unsettled", "Unsettled, rain later", "Showery, becoming unsettled",
+      "Unsettled, rain at times", "Rain at times, worsening", "Stormy, rain", "Very unsettled, violent storms",
+      "Fine, possibly showers", "Fairly fine, improving", "Fine, showers later", "Showery, improving",
+      "Fairly fine, showers", "Unsettled, rain", "Rain, stormy", "Very stormy with much rain",
+      "Fine, dry", "Fairly fine, fine later", "Fine, becoming fine", "Settled fine, dry",
+      "Fine, possible showers", "Showers, fine later", "Unsettled, rain at times", "Stormy, rain",
+      "Very unsettled, rain", "Settled fine"
+    };
+    if (code < 0 || code > 25) return "Unknown";
+    return texts[code];
+  }
+
+  // Zambretti code 0..25 (A..Z); NAN when not ready. Applies deadband + calm gating.
+  float pressure_relative_now_() const {
+    return have_pressure_ ? last_pressure_hpa_ + pressure_offset_ : NAN;
+  }
+
+  float dew_point_now_() const {
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    return dew_point_value_(sample.temperature, sample.humidity);
+  }
+
+  float dew_point_spread_now_() const {
+    if (raw_count_ == 0) return NAN;
+    const WeatherSample &sample = raw_at_(raw_count_ - 1);
+    const float dp = dew_point_value_(sample.temperature, sample.humidity);
+    return std::isfinite(dp) && std::isfinite(sample.temperature) ? sample.temperature - dp : NAN;
+  }
+
+  float zambretti_code_() const {
+    if (!forecast_ready_()) return NAN;
+    const float pressure = pressure_relative_now_();
+    if (!std::isfinite(pressure)) return NAN;
+    const float tendency = pressure_tendency_();
+    if (!std::isfinite(tendency)) return NAN;
+    const float wind = wind_speed_average_(60 * 60 * 1000, 60 * 1000);
+    float wind_offset = 0.0f;
+    if (std::isfinite(wind) && wind >= 1.0f) {
+      const float dir = wind_direction_average_(60 * 60 * 1000, 60 * 1000);
+      wind_offset = zambretti_wind_offset_(wind_dir_index_(dir), warm_half_year_());
+    }
+    const float z = (pressure - 1000.0f) * 2.0f + tendency + wind_offset;
+    int code = static_cast<int>(std::lround((z + 20.0f) / 40.0f * 25.0f));
+    if (code < 0) code = 0;
+    if (code > 25) code = 25;
+    return static_cast<float>(code);
+  }
+
+  // Sager Weathercaster (simplified northern-hemisphere rule set).
+  std::string sager_outlook_() const {
+    const float cover = cloud_cover_now_();
+    const float tendency = pressure_tendency_();
+    const float wind = wind_speed_average_(60 * 60 * 1000, 60 * 1000);
+    const std::string shift = wind_shift_6h_();
+    const bool calm = !std::isfinite(wind) || wind < 1.0f;
+    const float dir = wind_direction_average_(60 * 60 * 1000, 60 * 1000);
+    const int dir_index = calm ? -1 : wind_dir_index_(dir);
+
+    enum Sky { CLEAR, PARTLY, MOSTLY, OVERCAST, RAIN };
+    Sky sky = RAIN;
+    if (!rain_active_) {
+      if (!std::isfinite(cover) || cover < 25.0f) sky = CLEAR;
+      else if (cover < 55.0f) sky = PARTLY;
+      else if (cover < 85.0f) sky = MOSTLY;
+      else sky = OVERCAST;
+    }
+    enum Tend { FALL_FAST, FALL, STEADY, RISE, RISE_FAST };
+    Tend tend = STEADY;
+    if (std::isfinite(tendency)) {
+      if (tendency <= -3.0f) tend = FALL_FAST;
+      else if (tendency <= -1.5f) tend = FALL;
+      else if (tendency >= 3.0f) tend = RISE_FAST;
+      else if (tendency >= 1.5f) tend = RISE;
+    }
+    const bool southerly = dir_index >= 0 && (dir_index >= 5 && dir_index <= 11);  // E..W through S
+
+    if (sky == RAIN) return (tend <= FALL) ? "Unsettled, rain later" : "Showery, becoming unsettled";
+    if (tend == FALL_FAST) return (sky >= MOSTLY) ? "Stormy, rain" : "Unsettled, rain later";
+    if (tend == FALL) {
+      if (sky == OVERCAST) return "Rain, stormy";
+      if (sky == MOSTLY) return "Unsettled, rain at times";
+      if (southerly || shift == "BACKING") return "Showery, becoming unsettled";
+      return "Unsettled, rain later";
+    }
+    if (tend == RISE_FAST || tend == RISE) {
+      if (sky == CLEAR) return "Settled fine";
+      if (sky == PARTLY) return (shift == "VEERING") ? "Fairly fine, improving" : "Fairly fine, showers later";
+      return "Fine, becoming fine";
+    }
+    // steady
+    if (sky == CLEAR) return "Settled fine";
+    if (sky == PARTLY) return "Fairly fine";
+    if (sky == MOSTLY) return "Fine, possibly showers";
+    return "Fine, dry";
+  }
+
+  struct ForecastState {
+    std::string text{"Calibrating"};
+    std::string source{"Calibrating"};
+    float code{NAN};
+    uint32_t evaluated_ms{0};
+    float evaluated_hpa{NAN};
+  };
+
+  // Computes and publishes (with hysteresis) the forecast. Caller holds mutex_.
+  void update_forecast_() const {
+    ForecastState next;
+    if (!forecast_ready_()) {
+      next = ForecastState{};
+    } else if (!cloud_cover_stale_()) {
+      next.source = "Sager";
+      next.text = sager_outlook_();
+      next.code = zambretti_code_();
+    } else {
+      next.source = "Zambretti";
+      next.code = zambretti_code_();
+      next.text = zambretti_text_(static_cast<int>(next.code));
+    }
+    const bool leaving_calibrating = forecast_.text == "Calibrating" && next.text != "Calibrating";
+    const bool due = static_cast<uint32_t>(now_ms_ - forecast_.evaluated_ms) >= FORECAST_REEVAL_MS;
+    const float pressure = pressure_relative_now_();
+    const bool pressure_moved = std::isfinite(pressure) && std::isfinite(forecast_.evaluated_hpa) &&
+                              std::fabs(pressure - forecast_.evaluated_hpa) > FORECAST_DEADBAND_HPA;
+    if (next.text != forecast_.text && (leaving_calibrating || due || pressure_moved)) {
+      forecast_ = next;
+      forecast_.evaluated_ms = now_ms_;
+      forecast_.evaluated_hpa = pressure;
+    } else if (forecast_.text == "Calibrating" && next.text == "Calibrating") {
+      forecast_.evaluated_ms = now_ms_;
+    }
+  }
+
+  float forecast_code_() const {
+    update_forecast_();
+    return forecast_.code;
+  }
+
+  std::string weather_forecast_() const {
+    update_forecast_();
+    return forecast_.text;
+  }
+
+  std::string forecast_source_() const {
+    update_forecast_();
+    return forecast_.source;
+  }
+
+  bool fog_risk_() const {
+    if (rain_active_) return false;
+    const float spread = dew_point_spread_now_();
+    if (!std::isfinite(spread) || spread > 2.0f) return false;
+    const float wind = wind_speed_average_(60 * 60 * 1000, 60 * 1000);
+    if (!std::isfinite(wind) || wind >= 2.5f) return false;
+    const float rate = temperature_rate_1h_();
+    if (std::isfinite(rate)) return rate <= 0.2f;
+    return spread <= 1.2f;
+  }
+
+  bool frost_risk_() const {
+    const float temperature = latest_temperature_();
+    if (!std::isfinite(temperature) || temperature > 5.0f) return false;
+    const float dp = dew_point_now_();
+    if (!std::isfinite(dp) || dp > 1.0f) return false;
+    const float wind = wind_speed_average_(60 * 60 * 1000, 60 * 1000);
+    if (!std::isfinite(wind) || wind >= 2.0f) return false;
+    const float rate = temperature_rate_1h_();
+    if (!std::isfinite(rate) || rate >= -0.5f) return false;
+    if (cloud_cover_stale_()) return true;
+    const float cover = cloud_cover_now_();
+    return !std::isfinite(cover) || cover < 50.0f;
+  }
+
   mutable std::mutex mutex_;
   std::array<WeatherSample, RAW_CAPACITY> raw_samples_{};
   std::array<AggregateSample, AGGREGATE_CAPACITY> aggregates_{};
@@ -1237,6 +1625,10 @@ class BresserAnalytics {
   uint16_t previous_transmitter_id_{0};
   uint32_t transmitter_changes_{0};
   bool have_pressure_{false};
+  bool have_cloud_cover_{false};
+  float last_cloud_cover_{NAN};
+  uint32_t last_cloud_cover_ms_{0};
+  mutable ForecastState forecast_;
   float last_pressure_hpa_{NAN};
   uint32_t last_pressure_ms_{0};
   float pressure_offset_{0.0f};

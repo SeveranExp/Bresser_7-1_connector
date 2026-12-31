@@ -484,6 +484,148 @@ void test_reset_records_clears_rain_event() {
   expect(!analytics.rain_active(), "reset clears rain active flag");
 }
 
+
+// ---------- forecasting & nowcasts ----------
+
+static void feed_pressure_history(BresserAnalytics &a, uint32_t start_epoch, uint32_t minutes, float base_hpa, float slope_per_h) {
+  for (uint32_t i = 0; i <= minutes; i++) {
+    const uint32_t t_ms = i * 60 * 1000;
+    a.process_pressure(base_hpa + slope_per_h * (i / 60.0f), t_ms, start_epoch + i * 60);
+  }
+  a.tick(minutes * 60 * 1000, start_epoch + minutes * 60);
+}
+
+static void feed_weather(BresserAnalytics &a, uint32_t start_epoch, uint32_t count, float temp, float humidity,
+                         float wind_speed, float wind_dir, float rain_counter) {
+  for (uint32_t i = 0; i < count; i++) {
+    FakeReading reading;
+    reading.temperature = temp;
+    reading.humidity = humidity;
+    reading.wind_speed = wind_speed;
+    reading.wind_direction = wind_dir;
+    reading.rain = rain_counter;
+    process(a, reading, i * 12, start_epoch + i * 12);
+  }
+  a.tick(count * 12 * 1000, start_epoch + count * 12);
+}
+
+void test_forecast_calibrating() {
+  BresserAnalytics a;
+  expect(a.weather_forecast() == "Calibrating", "fresh device reports Calibrating");
+  expect(a.forecast_source() == "Calibrating", "fresh device source is Calibrating");
+  expect(std::isnan(a.forecast_code()), "forecast code is NAN while calibrating");
+  // < 2.5 h of pressure history still calibrating
+  feed_pressure_history(a, 1700000100, 120, 1010.0f, 0.0f);
+  expect(a.weather_forecast() == "Calibrating", "under 2.5 h pressure history stays Calibrating");
+  expect(std::isnan(a.forecast_code()), "code stays NAN under 2.5 h");
+}
+
+void test_barometric_deadband_and_hysteresis() {
+  BresserAnalytics a;
+  feed_pressure_history(a, 1700000100, 200, 1010.0f, 1.0f / 3.0f);  // +1.0 hPa/3h -> Steady tier
+  const std::string first = a.weather_forecast();
+  expect(a.forecast_source() == "Zambretti", "no cloud cover -> Zambretti fallback");
+  // oscillate ±0.1 hPa across the boundary; forecast must not chatter
+  for (uint32_t i = 0; i < 12; i++) {
+    const float jitter = (i % 2 == 0) ? 0.1f : -0.1f;
+    a.process_pressure(1010.0f + jitter, (200 + i * 5) * 60 * 1000, 1700000100 + (200 + i * 5) * 60);
+    a.tick((200 + i * 5) * 60 * 1000, 1700000100 + (200 + i * 5) * 60);
+    expect(a.weather_forecast() == first, "±0.1 hPa oscillation does not flip the forecast");
+  }
+}
+
+void test_calm_wind_gating() {
+  const uint32_t epoch = 1700000100;
+  auto build = [&](float wind_speed, float wind_dir) {
+    BresserAnalytics a;
+    feed_pressure_history(a, epoch, 200, 1010.0f, 0.0f);
+    // weather samples continue after the pressure history (monotonic clock)
+    for (uint32_t i = 0; i < 20; i++) {
+      FakeReading reading;
+      reading.temperature = 10.0f;
+      reading.humidity = 50.0f;
+      reading.wind_speed = wind_speed;
+      reading.wind_direction = wind_dir;
+      reading.rain = 100.0f;
+      process(a, reading, (200 * 60 + i * 12), epoch + 200 * 60 + i * 12);
+    }
+    a.tick((200 * 60 + 20 * 12) * 1000, epoch + 200 * 60 + 20 * 12);
+    return a.forecast_code();
+  };
+  const float calm_south = build(0.0f, 180.0f);
+  const float calm_north = build(0.0f, 0.0f);
+  near(calm_south, calm_north, 0.0001f, "calm wind: parked vane has zero effect on Zambretti code");
+  const float wind_north = build(3.0f, 0.0f);
+  const float wind_south = build(3.0f, 180.0f);
+  expect(std::fabs(wind_north - wind_south) >= 1.0f, "3 m/s N vs S shifts the Zambretti code");
+}
+
+void test_sager_and_zambretti_fallback() {
+  BresserAnalytics a;
+  const uint32_t epoch = 1700000100;
+  feed_pressure_history(a, epoch, 200, 1000.0f, -1.0f);  // falling: Sager and Zambretti disagree here
+  a.process_cloud_cover(90.0f, 200 * 60 * 1000, epoch + 200 * 60);
+  expect(a.forecast_source() == "Sager", "fresh cloud cover activates Sager");
+  expect(!a.cloud_cover_stale(), "cloud cover fresh right after sample");
+  // advance past the 90-minute cloud staleness window; pressure keeps flowing (live device)
+  for (uint32_t m = 201; m <= 291; m++) {
+    a.process_pressure(1000.0f - 1.0f * (m / 60.0f), m * 60 * 1000, epoch + m * 60);
+  }
+  a.tick(291 * 60 * 1000, epoch + 291 * 60);
+  expect(a.cloud_cover_stale(), "cloud cover stale after 90 min");
+  expect(std::isnan(a.cloud_cover()), "cloud_cover() NAN when stale");
+  expect(a.forecast_source() == "Zambretti", "stale cloud cover falls back to Zambretti");
+  expect(a.weather_forecast() != "Calibrating", "forecast still available via fallback");
+}
+
+void test_fog_risk() {
+  const uint32_t epoch = 1700000100;
+  {
+    BresserAnalytics a;
+    feed_weather(a, epoch, 10, 10.0f, 100.0f, 1.0f, 0.0f, 50.0f);  // spread ~0, calm, flat
+    a.tick(10 * 12 * 1000, epoch + 120);
+    expect(a.fog_risk(), "fog risk with low spread, calm wind, flat temperature");
+  }
+  {
+    BresserAnalytics a;
+    feed_weather(a, epoch, 10, 10.0f, 100.0f, 3.0f, 0.0f, 50.0f);  // wind >= 3.0 suppresses
+    a.tick(10 * 12 * 1000, epoch + 120);
+    expect(!a.fog_risk(), "wind >= 3.0 m/s suppresses fog risk");
+  }
+  {
+    BresserAnalytics a;
+    feed_weather(a, epoch, 5, 10.0f, 100.0f, 1.0f, 0.0f, 50.0f);
+    FakeReading rain;
+    rain.temperature = 10.0f; rain.humidity = 100.0f; rain.wind_speed = 1.0f; rain.rain = 50.3f;
+    process(a, rain, 60, epoch + 60);
+    a.tick(60 * 1000, epoch + 60);
+    expect(a.rain_active(), "rain active after counter increases");
+    expect(!a.fog_risk(), "rain_active suppresses fog risk");
+  }
+}
+
+void test_frost_risk() {
+  const uint32_t epoch = 1700000100;
+  auto build = [&](float cloud) {
+    BresserAnalytics a;
+    // 1 °C/h cooling: 5 readings over 60 min from 5.0 down to 4.0
+    for (uint32_t i = 0; i < 5; i++) {
+      FakeReading reading;
+      reading.temperature = 5.0f - 0.25f * i;
+      reading.humidity = 76.0f;  // dew point ~0.5 °C at 4 °C
+      reading.wind_speed = 1.0f;
+      reading.wind_direction = 0.0f;
+      reading.rain = 50.0f;
+      process(a, reading, i * 15 * 60, epoch + i * 15 * 60);
+    }
+    a.process_cloud_cover(cloud, 4 * 15 * 60 * 1000, epoch + 900);
+    a.tick(4 * 15 * 60 * 1000, epoch + 900);
+    return a.frost_risk();
+  };
+  expect(build(15.0f), "frost risk with 4 °C, dp 0.5, calm, -1 °C/h, 15% cloud");
+  expect(!build(80.0f), "overcast 80% suppresses radiation frost");
+}
+
 int main() {
   test_wind_statistics();
   test_wind_lull();
@@ -502,6 +644,12 @@ int main() {
   test_small_backward_sntp_jump_preserves_history();
   test_single_dropped_rf_frame_keeps_rain_windows();
   test_reset_records_clears_rain_event();
+  test_forecast_calibrating();
+  test_barometric_deadband_and_hysteresis();
+  test_calm_wind_gating();
+  test_sager_and_zambretti_fallback();
+  test_fog_risk();
+  test_frost_risk();
   if (failures != 0) {
     std::cerr << failures << " analytics test(s) failed\n";
     return 1;

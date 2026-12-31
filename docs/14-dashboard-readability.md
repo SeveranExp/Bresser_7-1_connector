@@ -93,3 +93,15 @@ health sections below). Kept from v3: ESP-side settings sync (/api/bresser/prefs
 day/night toggle, MOCKUP mode, all 57 entity bindings. Dropped: the drag-to-reorder
 layout profiles (static section order now). Test suite updated to the v4 contracts;
 both theme palettes re-checked to WCAG AA (faint/cyan/amber/orange tokens adjusted).
+
+## v4.2 on-device forecasting (Sager + Zambretti fallback, nowcasts)
+
+- Cloud cover arrives over MQTT (`openhab/bresser/cloud_cover`, 90 min staleness).
+- Sager Weathercaster runs when pressure history >= 2.5 h and cloud cover is
+  fresh; otherwise Zambretti (wind-corrected, season-aware, calm-vane gated,
+  +/-1.5 hPa/3h deadband, 0.3 hPa / 10 min anti-chatter hysteresis) is the fallback.
+- Nowcasts: fog risk (low dew spread + calm + flat/cooling) and radiation frost
+  risk (<=5 degC, dp <=1, calm, cooling >=0.5 degC/h, clear/stale sky).
+- Exposed to openHAB as Cloud Cover, Forecast Code, Weather Forecast, Forecast
+  Source, Cloud Cover Stale, Fog Risk, Frost Risk; dashboard v4.2.0 shows the
+  outlook in the Barometer card, fog/frost alerts, and diagnostics rows.

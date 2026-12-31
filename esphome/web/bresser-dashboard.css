@@ -18,7 +18,7 @@ html[data-theme="light"] {
   --emerald: #047857;
   --crimson: #BE123C;
   --neutral: #475569;
-  --grid-minor: #E8EEF4;
+  --grid-minor: #CFD9E4;
   --violet: #6D28D9;
   --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 12px rgba(15, 23, 42, .04);
   --popover-shadow: 0 12px 32px rgba(15, 23, 42, .16);
@@ -1282,4 +1282,9 @@ body.compact .chart-card canvas {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.muted-suffix {
+  color: var(--faint);
+  font-size: 11px;
 }

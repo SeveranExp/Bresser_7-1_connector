@@ -1,5 +1,5 @@
 const MOCKUP = window.BRESSER_DASHBOARD_MOCKUP__ === true;
-const DASHBOARD_VERSION = "4.1.0";
+const DASHBOARD_VERSION = "4.2.0";
 
 const ENTITY = Object.freeze({
   temperature: "sensor/Temperature",
@@ -58,7 +58,14 @@ const ENTITY = Object.freeze({
   transmitter: "text_sensor/Transmitter ID",
   transmitterStatus: "text_sensor/Transmitter Status",
   rawFrame: "text_sensor/Last Raw Frame",
-  unknownDevices: "text_sensor/Unknown Bresser devices"
+  unknownDevices: "text_sensor/Unknown Bresser devices",
+  weatherForecast: "text_sensor/Weather Forecast",
+  forecastSource: "text_sensor/Forecast Source",
+  forecastCode: "sensor/Forecast Code",
+  cloudCover: "sensor/Cloud Cover",
+  cloudCoverStale: "binary_sensor/Cloud Cover Stale",
+  fogRisk: "binary_sensor/Fog Risk",
+  frostRisk: "binary_sensor/Frost Risk"
 });
 
 const ENTITY_IDS = new Set(Object.values(ENTITY));
@@ -809,6 +816,10 @@ function render() {
     stormWatch === null ? "" : stormWatch ? "bad" : "good");
   setStatus("pressureSourceState", pressureStale === null ? "—" : pressureStale ? "Stale" : "Fresh",
     pressureStale === null ? "" : pressureStale ? "warn" : "good");
+  const forecastText = textFor("weatherForecast");
+  const forecastSrc = textFor("forecastSource");
+  setText("heroForecast", forecastText && forecastText !== "" ? forecastText : "Calibrating");
+  setText("heroForecastSource", forecastSrc && forecastSrc !== "" ? `· ${forecastSrc}` : "");
   const offsetInput = byId("pressureOffsetInput");
   if (offsetInput && document.activeElement !== offsetInput && Number.isFinite(pressureOffset)) {
     offsetInput.value = pressureOffset.toFixed(1);
@@ -878,7 +889,8 @@ function render() {
     plausibilityWarning: boolFor("plausibilityWarning"),
     plausibilityIssues: textFor("plausibilityIssues"),
     pressureFallingFast: boolFor("pressureFallingFast"),
-    stormWatch, rainActive, windLull: boolFor("windLull")
+    stormWatch, rainActive, windLull: boolFor("windLull"),
+    fogRisk: boolFor("fogRisk"), frostRisk: boolFor("frostRisk")
   });
   renderDiagnostics();
   applyInstrumentStates();
@@ -939,6 +951,8 @@ function renderAlerts(v) {
   else if (v.pressureFallingFast === true) alerts.push(["warning", "Pressure falling rapidly (≥3 hPa / 3h)."]);
   if (v.rainActive === true) alerts.push(["info", "Rain event active."]);
   if (v.windLull === true) alerts.push(["info", "Wind lull detected relative to 5-min mean."]);
+  if (v.fogRisk === true) alerts.push(["info", "Fog or condensation risk — low dew spread in calm air."]);
+  if (v.frostRisk === true) alerts.push(["warning", "Radiation frost risk — rapid cooling toward freezing."]);
   if (Number.isFinite(v.temperature) && v.temperature <= 2) alerts.push(["info", "Frost risk — temperature at or below 2 °C."]);
   if (Number.isFinite(v.windGust) && v.windGust >= 10.8) alerts.push(["warning", "Strong gusts (Beaufort 6+)."]);
   if (Number.isFinite(v.uv) && v.uv >= 6) alerts.push(["warning", `High UV exposure (${uvCategory(v.uv).label.toLowerCase()}).`]);
@@ -973,6 +987,9 @@ function renderDiagnostics() {
   const startup = boolFor("startup");
   setText("diagnosticStartup", startup === null ? "—" : startup ? "ON (recent boot)" : "OFF");
   setText("diagnosticPlausibility", textFor("plausibilityIssues"));
+  setText("diagnosticCloudCover", boolFor("cloudCoverStale") ? "Stale / —" : (Number.isFinite(numberFor("cloudCover")) ? `${formatNumber(numberFor("cloudCover"), 0)}%` : "—"));
+  const engine = textFor("forecastSource");
+  setText("diagnosticForecastEngine", engine && engine !== "" ? engine : "—");
   setText("diagnosticHistory", `${formatInteger(numberFor("historyRaw"))} raw · ${formatInteger(numberFor("historyAggregate"))} × 5m`);
   setText("rawFrame", textFor("rawFrame"));
 }
@@ -2060,6 +2077,7 @@ function bootstrap() {
           <div><dt>Absolute / offset</dt><dd><span id="heroPressureAbsolute">—</span> (<span id="heroPressureOffset">—</span>) <button id="openCalibrateBtn" class="link-btn" type="button">Edit</button></dd></div>
           <div><dt>Storm watch</dt><dd id="heroStormWatch">—</dd></div>
           <div><dt>MQTT source</dt><dd id="pressureSourceState">—</dd></div>
+          <div><dt>Forecast</dt><dd><span id="heroForecast">—</span> <span id="heroForecastSource" class="muted-suffix"></span></dd></div>
         </dl>
       </article>
 
@@ -2199,6 +2217,8 @@ function bootstrap() {
             <div><dt>Startup flag</dt><dd id="diagnosticStartup">—</dd></div>
             <div><dt>Plausibility</dt><dd id="diagnosticPlausibility">—</dd></div>
             <div><dt>XIAO buffers</dt><dd id="diagnosticHistory">—</dd></div>
+            <div><dt>Cloud cover</dt><dd id="diagnosticCloudCover">—</dd></div>
+            <div><dt>Forecast engine</dt><dd id="diagnosticForecastEngine">—</dd></div>
           </dl>
 
           <div class="rf-panel-grid">

@@ -75,6 +75,13 @@
     add("text_sensor/Transmitter Status", "ID 12429 · no change observed");
     add("text_sensor/Last Raw Frame", "AA AA 2D D4 7B 18 A1 B2 09 42 68 04 2C 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5C 31 A7 90");
     add("text_sensor/Unknown Bresser devices", "None");
+    add("text_sensor/Weather Forecast", "Fairly fine, improving");
+    add("text_sensor/Forecast Source", "Sager");
+    add("sensor/Forecast Code", 9);
+    add("sensor/Cloud Cover", 40);
+    add("binary_sensor/Cloud Cover Stale", false);
+    add("binary_sensor/Fog Risk", false);
+    add("binary_sensor/Frost Risk", false);
     window.BRESSER_DASHBOARD_MOCKUP_ENTITIES__ = entities;
 
     window.BRESSER_DASHBOARD_MOCKUP_BROWSER_HISTORY__ = Array.from({ length: 60 }, (_, index) => {
