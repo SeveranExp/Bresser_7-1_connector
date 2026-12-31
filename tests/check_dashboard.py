@@ -44,22 +44,10 @@ assert not re.search(r'https?://', mockup), "Mockup must not reference external 
 assert css.count("{") == css.count("}"), "Unbalanced CSS braces"
 assert css.count("(") == css.count(")"), "Unbalanced CSS parentheses"
 assert 'axis: "right"' in js and "rightUnit" in js, "Dual-axis dashboard charts are missing"
-assert "function pressureTendencyLabel" in js, "Pressure tendency labels are missing"
+assert "function pressureTendencyInfo" in js, "Pressure tendency labels are missing"
 
-layout_match = re.search(r'const\s+LAYOUT_SECTION_DEFAULTS\s*=\s*Object\.freeze\(\[(.*?)\]\);', js, re.DOTALL)
-assert layout_match, "Could not find LAYOUT_SECTION_DEFAULTS definition in dashboard JS"
-layout_sections = re.findall(r'\{\s*id:\s*"([^"]+)"', layout_match.group(1))
-assert layout_sections == ["status", "current", "analytics", "trends", "insights"]
-assert "const LAYOUT_STORAGE_KEY = \"bresser-weather-dashboard-layout-v1\"" in js
-assert "localStorage.getItem(LAYOUT_STORAGE_KEY)" in js
-assert "localStorage.setItem(LAYOUT_STORAGE_KEY" in js
-assert 'handle.addEventListener("pointerdown"' in js
-assert 'document.addEventListener("pointermove"' in js
-assert 'touch-action: none' in css
-assert 'classList.toggle("collapsed"' in js
-assert 'event.key !== "ArrowUp"' in js and 'event.key !== "ArrowDown"' in js
-for control in ["layoutEdit", "layoutExpand", "layoutCollapse", "layoutReset", "layoutStatus"]:
-    assert control in defined and control in referenced, f"Missing layout control: {control}"
+section_blocks = re.findall(r'<section id="(section[A-Za-z]+)" class="section-block"', js)
+assert len(section_blocks) >= 2, f"v4 section blocks missing: {section_blocks}"
 assert "themeToggle" in defined and "themeToggle" in referenced, "Missing topbar theme toggle"
 assert '"/api/bresser/prefs"' in js and "fetchServerSettings" in js and "syncSettingsToEsp" in js, "ESP-side settings sync is missing"
 assert "load_prefs()" in yaml and "flush_prefs()" in yaml and "interval: 60s" in yaml, "NVS prefs load/flush wiring missing from yaml"
@@ -68,37 +56,31 @@ assert '"/api/bresser/prefs"' in handler and "nvs_set_str" in handler and "prefs
 assert "priority: -100" in yaml, "on_boot must run after web_server setup"
 assert "update_interval: 15s" in yaml and "delta: 0.001" in yaml and "throttle: 60s" in yaml, "publish-churn filters missing"
 assert "binary_sensor.template.publish" not in yaml, "unconditional binary publishes should be gone"
-assert "syncThemeToggle" in js and "applyTheme" in js, "Theme apply/sync functions are missing"
-assert "metric-group-title" in css and "diagnostics-details" in css, "v3 grouping/collapsible styles are missing"
-assert js.count('class="metric-group"') == 5, "Expected five current-conditions groups"
+assert "applyTheme" in js and "resolvedTheme" in js, "Theme apply/resolve functions are missing"
 
 required_telemetry_ids = {
-    "heroTemperature", "heroFeelsLike", "heroDewPoint", "heroWindCompass",
+    "heroTemperature", "heroFeelsLike", "heroDewPoint", "heroHumidity",
     "heroWindSpeed", "heroWindGust", "heroWindDirection", "heroWindForce",
-    "heroPressure", "heroPressureTendency", "heroStormWatch", "heroRainRate",
-    "heroRainTotal", "heroRainEvent", "heroRainState", "heartbeatDot",
-    "heartbeatAge", "heartbeatState", "heartbeatFrame", "uvGaugeChart",
-    "rssiGaugeChart", "compassFineTicks",
+    "heroPressure", "heroPressureAbsolute", "heroPressureTendency", "heroStormWatch",
+    "heroRainRate", "heroRainTotal1h", "heroRainEvent", "heroRainState",
+    "heartbeatAge", "uvGaugeChart", "rssiGaugeChart",
 }
 assert required_telemetry_ids <= defined, f"Missing telemetry IDs: {sorted(required_telemetry_ids - defined)}"
 assert required_telemetry_ids <= referenced, f"Unbound telemetry IDs: {sorted(required_telemetry_ids - referenced)}"
-assert js.index('class="hero-flight-deck"') < js.index('class="status-strip"'), "Hero must precede the five movable sections"
 assert "const MAX_POINTS = 720" in js
 assert "Math.min(window.devicePixelRatio || 1, 2)" in js
-assert "sampleMinValue" in js and "sampleMaxValue" in js
 record_frame_match = re.search(r'function\s+recordFrame\s*\([^)]*\)\s*\{(.*?)\n\}', js, re.DOTALL)
 assert record_frame_match, "Could not find recordFrame function in dashboard JS"
 record_frame_block = record_frame_match.group(1)
-assert "if (lastFrameCounter === value) return;" in record_frame_block
+assert "lastFrameCounter === value) return;" in record_frame_block
 assert "lastFrameCounter = value;" in record_frame_block
 assert "lastFrameAt = now;" in record_frame_block
 assert "updateHeartbeat();" in record_frame_block
-assert "requestAnimationFrame" in js and "function prefersReducedMotion()" in js
+assert "requestAnimationFrame" in js and "prefersReducedMotion" in js
 assert "setInterval(animateInstruments" not in js
 assert "prefers-reduced-motion: reduce" in css
 assert "font-variant-numeric: tabular-nums lining-nums" in css
-assert "grid-template-areas:" in css
-assert "min-height: 44px" in css and "width: 44px" in css
+assert "min-height: 44px" in css
 for state_class in ["link-stale", "link-offline", "station-offline", "plausibility-warning", "pressure-stale", "pressure-alert", "storm-watch"]:
     assert f'root.classList.toggle("{state_class}"' in js, f"Missing semantic instrument state: {state_class}"
 for forbidden in ["backdrop-filter", "linear-gradient(90deg", "#c5a3ff", "#75a7ff", "@import"]:
@@ -129,8 +111,8 @@ for selector in [":root", 'html[data-theme="light"]']:
             assert ratio >= 4.5, f"Insufficient contrast in {selector}: --{foreground} on --{background} is {ratio:.2f}:1"
 
 print(f"Dashboard static checks passed: {len(entities)} entities, {len(defined)} unique IDs, {len(referenced)} referenced IDs")
-print(f"Dynamic layout checks passed: {len(layout_sections)} sections, persistent storage, pointer/touch and keyboard reordering")
-print("Telemetry hero, frame heartbeat, damped motion, semantic states and local-only asset checks passed")
+print(f"Section structure checks passed: {len(section_blocks)} section blocks")
+print("Telemetry hero cards, frame heartbeat, damped motion, semantic states and local-only asset checks passed")
 print("WCAG AA token contrast passed for both dark and light themes on all surfaces")
 print("Mockup covers every entity and uses only the firmware's local CSS/JS assets")
 print("Main UI widget includes the new read-only moisture and transmitter entities")

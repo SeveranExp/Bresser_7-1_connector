@@ -10,11 +10,11 @@ html[data-theme="light"] {
   --line-strong: #B4C2D0;
   --text: #111B27;
   --muted: #4C5D70;
-  --faint: #687A8E;
-  --cyan: #087F9B;
+  --faint: #5A6B7E;
+  --cyan: #087288;
   --ice: #0A5F78;
-  --amber: #B45309;
-  --orange: #C2410C;
+  --amber: #A34A08;
+  --orange: #B03A0A;
   --emerald: #047857;
   --crimson: #BE123C;
   --neutral: #475569;
@@ -34,7 +34,7 @@ html[data-theme="light"] {
   --line-strong: #324155;
   --text: #EDF2F7;
   --muted: #93A4B8;
-  --faint: #6C7E93;
+  --faint: #7E90A6;
   --cyan: #56D4E8;
   --ice: #9AE6F4;
   --amber: #F5B942;

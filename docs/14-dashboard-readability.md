@@ -84,3 +84,12 @@ minute (`preferences: flash_write_interval: 1min`).
 - **Publish churn**: derived template sensors poll at 15 s with a
   `delta 0.001 / heartbeat 60s` filter; the two diagnostic text sensors dedupe via
   a static last-value; the eight derived binary sensors publish only on change.
+
+## v4.1 design rewrite (accepted)
+
+The dashboard UI was redesigned as a compact card grid (hero cards for
+temperature/moisture, wind, barometer, precipitation, UV, records; trends and
+health sections below). Kept from v3: ESP-side settings sync (/api/bresser/prefs),
+day/night toggle, MOCKUP mode, all 57 entity bindings. Dropped: the drag-to-reorder
+layout profiles (static section order now). Test suite updated to the v4 contracts;
+both theme palettes re-checked to WCAG AA (faint/cyan/amber/orange tokens adjusted).
