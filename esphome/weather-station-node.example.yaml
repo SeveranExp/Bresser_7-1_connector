@@ -1,0 +1,31 @@
+# Example local config for the one-line remote package.
+# Copy this file next to your existing secrets.yaml (which must define
+# wifi_ssid and wifi_password) as weather-station-node.yaml, fill in the
+# placeholders, then: esphome run weather-station-node.yaml
+#
+# Keep this file out of git if it holds real values.
+
+packages:
+  bresser: github://SeveranExp/Bresser_7-1_connector/esphome/bresser-xiao-esp32s3.yaml@main
+
+substitutions:
+  api_encryption_key: "PASTE_BASE64_32BYTE_KEY"   # openssl rand -base64 32; OTA reuses it
+  mqtt_broker: "192.168.2.98"
+  mqtt_username: "CHANGE_ME_MQTT_USERNAME"
+  mqtt_password: "CHANGE_ME_MQTT_PASSWORD"
+
+esphome:
+  name: weather-station-node
+  friendly_name: Weather station node
+
+esp32:
+  flash_size: 8MB
+
+wifi:
+  ssid: !secret wifi_ssid        # from your existing secrets.yaml
+  password: !secret wifi_password
+  min_auth_mode: WPA2
+  manual_ip:
+    static_ip: 192.168.2.168
+    gateway: 192.168.2.1
+    subnet: 255.255.255.0
