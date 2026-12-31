@@ -6,6 +6,7 @@ root = Path(__file__).resolve().parent.parent
 js = (root / "esphome/web/bresser-dashboard.js").read_text(encoding="utf-8")
 css = (root / "esphome/web/bresser-dashboard.css").read_text(encoding="utf-8")
 yaml = (root / "esphome/bresser-xiao-esp32s3.yaml").read_text(encoding="utf-8")
+handler = (root / "esphome/includes/bresser_history_handler.h").read_text(encoding="utf-8")
 mockup = (root / "docs/bresser-dashboard-mockup.html").read_text(encoding="utf-8")
 widget = (root / "openhab/mainui-bresser-widget.yaml").read_text(encoding="utf-8")
 
@@ -60,6 +61,10 @@ assert 'event.key !== "ArrowUp"' in js and 'event.key !== "ArrowDown"' in js
 for control in ["layoutEdit", "layoutExpand", "layoutCollapse", "layoutReset", "layoutStatus"]:
     assert control in defined and control in referenced, f"Missing layout control: {control}"
 assert "themeToggle" in defined and "themeToggle" in referenced, "Missing topbar theme toggle"
+assert '"/api/bresser/prefs"' in js and "fetchServerSettings" in js and "syncSettingsToEsp" in js, "ESP-side settings sync is missing"
+assert "id: dashboard_prefs" in yaml and "max_restore_data_length" in yaml and "flash_write_interval" in yaml, "Flash-backed dashboard_prefs global is missing"
+assert "set_prefs(&id(dashboard_prefs))" in yaml, "Handler is not wired to the persisted prefs global"
+assert '"/api/bresser/prefs"' in handler, "Prefs endpoint missing from the web handler"
 assert "syncThemeToggle" in js and "applyTheme" in js, "Theme apply/sync functions are missing"
 assert "metric-group-title" in css and "diagnostics-details" in css, "v3 grouping/collapsible styles are missing"
 assert js.count('class="metric-group"') == 5, "Expected five current-conditions groups"

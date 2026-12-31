@@ -60,6 +60,7 @@ esphome:
     then:
       - lambda: |-
           bresser_history_handler.set_analytics(&bresser_analytics);
+          bresser_history_handler.set_prefs(&id(dashboard_prefs));
           bresser_history_handler.register_handler();
           if (id(pressure_offset).has_state()) {
             bresser_analytics.set_pressure_offset(id(pressure_offset).state);
@@ -98,6 +99,18 @@ globals:
     type: int
     restore_value: false
     initial_value: "0"
+  # Dashboard settings (theme/range/density/hidden sections, active layout) are
+  # stored here and persisted to flash, served via /api/bresser/prefs. ESPHome caps
+  # restored strings at 254 bytes, so the JS sends a compact document (prefs +
+  # active layout profile only; extra named profiles stay in the browser cache).
+  - id: dashboard_prefs
+    type: std::string
+    restore_value: true
+    max_restore_data_length: 254
+
+# Batch preference writes to flash once a minute to limit flash wear.
+preferences:
+  flash_write_interval: 1min
 
 # Native API: used by the openHAB ESPHome binding and the ESPHome dashboard.
 api:

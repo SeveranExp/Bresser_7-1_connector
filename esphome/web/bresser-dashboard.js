@@ -82,7 +82,7 @@ const STORAGE_KEY = "bresser-weather-dashboard-history-v1";
 const LAYOUT_STORAGE_KEY = "bresser-weather-dashboard-layout-v1";
 // Bump on every dashboard change; shown in the footer and settings panel so you can
 // confirm which build a flashed receiver is actually serving.
-const DASHBOARD_VERSION = "3.0.0";
+const DASHBOARD_VERSION = "3.1.0";
 const LAYOUT_SECTION_DEFAULTS = Object.freeze([
   { id: "status", title: "Station status", selector: ".status-strip" },
   { id: "current", title: "Current conditions", selector: ".metrics-grid" },
@@ -200,8 +200,66 @@ function savePrefs() {
   try {
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
+    // Storage may be blocked; the ESP-side copy is the source of truth anyway.
+  }
+  syncSettingsToEsp();
+}
+
+// Dashboard settings live on the ESP32-S3 itself (flash-backed via
+// /api/bresser/prefs), so they survive browser wipes, device changes and firmware
+// updates. localStorage is only a local cache of what the ESP last reported.
+async function fetchServerSettings() {
+  if (MOCKUP) return;
+  let payload;
+  try {
+    const response = await fetch("/api/bresser/prefs", { cache: "no-store" });
+    if (!response.ok) return;
+    payload = await response.json();
+  } catch {
     return;
   }
+  if (!payload || typeof payload !== "object") return;
+  if (payload.prefs && typeof payload.prefs === "object") {
+    if (payload.prefs.theme === "dark" || payload.prefs.theme === "light" || payload.prefs.theme === "auto") prefs.theme = payload.prefs.theme;
+    if (Number.isFinite(payload.prefs.range)) prefs.range = payload.prefs.range;
+    if (payload.prefs.density === "compact") prefs.density = "compact";
+    if (Array.isArray(payload.prefs.hidden)) prefs.hidden = payload.prefs.hidden.filter(item => typeof item === "string");
+  }
+  if (payload.layout && payload.layout.activeProfile) {
+    const active = payload.layout.activeProfile;
+    const profile = currentLayoutState.profiles[active] ? currentLayoutState.profiles[active] : sanitizeProfile(null);
+    if (Array.isArray(payload.layout.order)) profile.order = payload.layout.order.filter(item => typeof item === "string");
+    if (payload.layout.collapsed && typeof payload.layout.collapsed === "object") profile.collapsed = payload.layout.collapsed;
+    currentLayoutState.profiles[active] = profile;
+    currentLayoutState.activeProfile = active;
+  }
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(currentLayoutState));
+  } catch {
+    // Ignore: ESP-side storage still holds the settings.
+  }
+  applyPrefs();
+  applyLayoutState(activeProfile());
+  queueRender();
+}
+
+let espSyncTimer = null;
+function syncSettingsToEsp() {
+  if (MOCKUP) return;
+  if (espSyncTimer) clearTimeout(espSyncTimer);
+  espSyncTimer = setTimeout(() => {
+    espSyncTimer = null;
+    const active = currentLayoutState.profiles[currentLayoutState.activeProfile] || sanitizeProfile(null);
+    fetch("/api/bresser/prefs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prefs,
+        layout: { activeProfile: currentLayoutState.activeProfile, order: active.order, collapsed: active.collapsed }
+      })
+    }).catch(() => {});
+  }, 750);
 }
 
 const prefs = loadPrefs();
@@ -1777,6 +1835,7 @@ function writeLayoutState() {
   } catch {
     layoutStorageAvailable = false;
   }
+  syncSettingsToEsp();
   setText("layoutStatus", layoutSavedMessage());
 }
 
@@ -1999,7 +2058,7 @@ function buildSettingsPanel() {
 
   const note = document.createElement("p");
   note.className = "settings-note";
-  note.textContent = `Dashboard v${DASHBOARD_VERSION}. Preferences are stored in this browser only (localStorage) and never touch the receiver flash.`;
+  note.textContent = `Dashboard v${DASHBOARD_VERSION}. Settings are stored on the receiver (flash, /api/bresser/prefs) and cached in this browser.`;
   panel.appendChild(note);
 }
 
@@ -2518,6 +2577,7 @@ function bootstrap() {
   bindControls();
   refreshPalette();
   applyPrefs();
+  fetchServerSettings();
   if (themeQuery) {
     const onThemeMedia = () => {
       if (prefs.theme === "auto") applyTheme();

@@ -34,3 +34,14 @@ text/accent tokens on all four surface tokens in `tests/check_dashboard.py`.
 
 `DASHBOARD_VERSION` bumped to `3.0.0`; the footer shows it so you can confirm which build a
 receiver is serving.
+
+## On-device settings (v3.1)
+
+Dashboard settings (theme, chart range, density, hidden sections, active layout
+order/collapsed) are stored **on the ESP32-S3 itself**, not only in the browser: a
+flash-backed `dashboard_prefs` global (254-byte cap, so the JS persists a compact
+document — prefs + active layout profile) served by the custom web handler at
+`/api/bresser/prefs` (GET/POST). The browser keeps a localStorage copy as an offline
+cache; the ESP is the source of truth, so settings survive browser wipes, other
+devices and firmware updates. Writes are debounced 750 ms and batched to flash once a
+minute (`preferences: flash_write_interval: 1min`).
