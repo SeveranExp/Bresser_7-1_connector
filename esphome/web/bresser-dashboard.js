@@ -82,7 +82,7 @@ const STORAGE_KEY = "bresser-weather-dashboard-history-v1";
 const LAYOUT_STORAGE_KEY = "bresser-weather-dashboard-layout-v1";
 // Bump on every dashboard change; shown in the footer and settings panel so you can
 // confirm which build a flashed receiver is actually serving.
-const DASHBOARD_VERSION = "2.1.0";
+const DASHBOARD_VERSION = "2.0.0";
 const LAYOUT_SECTION_DEFAULTS = Object.freeze([
   { id: "status", title: "Station status", selector: ".status-strip" },
   { id: "current", title: "Current conditions", selector: ".metrics-grid" },

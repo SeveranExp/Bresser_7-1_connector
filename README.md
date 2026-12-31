@@ -145,7 +145,7 @@ directory, not the git clone.
 Flash through the ESPHome dashboard or USB. Open the Bresser dashboard on **port 80** and watch
 **Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
 charts start recording real samples in that browser; use openHAB for long-term history. The page footer
-shows the **dashboard version** (e.g. `dashboard v2.1.0`) — compare it with `DASHBOARD_VERSION` in
+shows the **dashboard version** (e.g. `dashboard v2.0.0`) — compare it with `DASHBOARD_VERSION` in
 [`esphome/web/bresser-dashboard.js`](esphome/web/bresser-dashboard.js) to confirm which build your
 receiver is serving. Review the layout first with the [exact HTML mockup](docs/bresser-dashboard-mockup.html),
 then verify the live pressure-offset and record-reset controls on your LAN.
