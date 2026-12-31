@@ -320,7 +320,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.dew_point();
 
@@ -335,7 +335,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.absolute_humidity();
 
@@ -350,7 +350,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.dew_point_spread();
 
@@ -365,7 +365,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.wind_chill();
 
@@ -380,7 +380,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.heat_index();
 
@@ -395,7 +395,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.feels_like();
 
@@ -409,7 +409,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       float v = id(bresser_wind_speed).state;
       if (isnan(v)) return NAN;
@@ -433,7 +433,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_rate_5m();
 
@@ -449,7 +449,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_rate_1h();
 
@@ -465,7 +465,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_rate_10m();
 
@@ -481,7 +481,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_total_1h();
 
@@ -497,7 +497,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_total_since_reset();
 
@@ -513,7 +513,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rain_event_total();
 
@@ -529,7 +529,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.wind_speed_average();
 
@@ -545,7 +545,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.wind_gust_maximum();
 
@@ -561,7 +561,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.wind_direction_average();
 
@@ -575,7 +575,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.wind_gust_factor();
 
@@ -591,7 +591,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.decoded_frames();
 
@@ -607,7 +607,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.frame_loss_percent();
 
@@ -623,7 +623,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.frame_interval_average();
 
@@ -639,7 +639,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.frame_jitter();
 
@@ -656,7 +656,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rssi_average();
 
@@ -673,7 +673,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.rssi_minimum();
 
@@ -689,7 +689,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.pressure();
 
@@ -705,7 +705,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.pressure_relative();
 
@@ -720,7 +720,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.pressure_rate();
 
@@ -735,7 +735,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.pressure_tendency();
 
@@ -751,7 +751,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.raw_sample_count();
 
@@ -767,7 +767,7 @@ sensor:
     filters:
       - or:
           - delta: 0.001
-          - heartbeat: 60s
+          - throttle: 60s
     lambda: |-
       return bresser_analytics.aggregate_sample_count();
 
@@ -786,6 +786,7 @@ number:
     set_action:
       - lambda: |-
           bresser_analytics.set_pressure_offset(x);
+          id(pressure_relative).publish_state(bresser_analytics.pressure_relative());
 
 button:
   - platform: template
@@ -795,6 +796,9 @@ button:
     on_press:
       - lambda: |-
           bresser_analytics.reset_records();
+          id(rain_total_since_reset).publish_state(bresser_analytics.rain_total_since_reset());
+          id(rain_event_total).publish_state(bresser_analytics.rain_event_total());
+          id(rain_active).publish_state(bresser_analytics.rain_active());
 
 binary_sensor:
   - platform: bresser

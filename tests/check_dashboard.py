@@ -66,7 +66,7 @@ assert "load_prefs()" in yaml and "flush_prefs()" in yaml and "interval: 60s" in
 assert "dashboard_prefs" not in yaml, "254-byte global must be gone (NVS replaces it)"
 assert '"/api/bresser/prefs"' in handler and "nvs_set_str" in handler and "prefs_mutex_" in handler, "NVS-backed prefs endpoint missing from the web handler"
 assert "priority: -100" in yaml, "on_boot must run after web_server setup"
-assert "update_interval: 15s" in yaml and "delta: 0.001" in yaml and "heartbeat: 60s" in yaml, "publish-churn filters missing"
+assert "update_interval: 15s" in yaml and "delta: 0.001" in yaml and "throttle: 60s" in yaml, "publish-churn filters missing"
 assert "binary_sensor.template.publish" not in yaml, "unconditional binary publishes should be gone"
 assert "syncThemeToggle" in js and "applyTheme" in js, "Theme apply/sync functions are missing"
 assert "metric-group-title" in css and "diagnostics-details" in css, "v3 grouping/collapsible styles are missing"

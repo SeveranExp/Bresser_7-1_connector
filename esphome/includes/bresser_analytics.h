@@ -510,6 +510,7 @@ class BresserAnalytics {
         for (size_t i = 0; i < raw_count_; i++) {
           if (raw_at_(i).epoch_s != 0) valid++;
         }
+        raw_slice.reserve(std::min(valid, limit));
         size_t skip = valid > limit ? valid - limit : 0;
         for (size_t i = 0; i < raw_count_; i++) {
           const WeatherSample &sample = raw_at_(i);
@@ -522,11 +523,13 @@ class BresserAnalytics {
         }
       } else {
         const size_t begin = aggregate_count_ > limit ? aggregate_count_ - limit : 0;
+        aggregate_slice.reserve(aggregate_count_ - begin);
         for (size_t i = begin; i < aggregate_count_; i++) aggregate_slice.push_back(aggregate_at_(i));
       }
     }
 
-    std::string out = header;
+    std::string out = std::move(header);
+    out.reserve(2560);
     bool first = true;
     if (raw) {
       for (const WeatherSample &sample : raw_slice) {
@@ -770,6 +773,7 @@ class BresserAnalytics {
     if (have_rain_counter_ && std::isfinite(last_rain_counter_)) {
       if (counter >= last_rain_counter_) {
         delta = counter - last_rain_counter_;
+        if (delta < 0.05f) delta = 0.0f;
         if (delta >= 0.05f) {
           if (!rain_active_) {
             rain_active_ = true;

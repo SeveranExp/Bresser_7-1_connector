@@ -17,6 +17,7 @@
 
 class BresserHistoryHandler : public AsyncWebHandler {
  public:
+  static constexpr size_t PREFS_MAX_BYTES = 2048;
   void set_analytics(BresserAnalytics *analytics) { analytics_ = analytics; }
 
   bool register_handler() {
@@ -33,11 +34,12 @@ class BresserHistoryHandler : public AsyncWebHandler {
   void load_prefs() {
 #ifdef USE_ESP32
     std::lock_guard<std::mutex> lock(prefs_mutex_);
-    nvs_handle handle;
+    nvs_handle_t handle;
     if (nvs_open("bresser_ui", NVS_READONLY, &handle) != ESP_OK) return;
     size_t length = 0;
-    if (nvs_get_str(handle, "prefs", nullptr, &length) == ESP_OK && length > 0 && length <= 2048) {
-      std::string value(length - 1, '\0');
+    // nvs_get_str reports the length including the NUL terminator.
+    if (nvs_get_str(handle, "prefs", nullptr, &length) == ESP_OK && length > 1 && length <= PREFS_MAX_BYTES + 1) {
+      std::string value(length, '\0');
       if (nvs_get_str(handle, "prefs", value.data(), &length) == ESP_OK) {
         value.resize(length > 0 ? length - 1 : 0);
         prefs_json_ = value;
@@ -57,7 +59,7 @@ class BresserHistoryHandler : public AsyncWebHandler {
       pending = prefs_json_;
       prefs_dirty_ = false;
     }
-    nvs_handle handle;
+    nvs_handle_t handle;
     if (nvs_open("bresser_ui", NVS_READWRITE, &handle) != ESP_OK) {
       std::lock_guard<std::mutex> lock(prefs_mutex_);
       prefs_dirty_ = true;
@@ -91,7 +93,7 @@ class BresserHistoryHandler : public AsyncWebHandler {
       body_overflow_ = false;
     }
     if (active_post_ != request) return;
-    if (total > 2048 || body_.size() + len > 2048) {
+    if (total > PREFS_MAX_BYTES || body_.size() + len > PREFS_MAX_BYTES) {
       body_overflow_ = true;
       return;
     }
@@ -109,7 +111,6 @@ class BresserHistoryHandler : public AsyncWebHandler {
   bool isRequestHandlerTrivial() const override { return false; }
 
  private:
-  static constexpr size_t PREFS_MAX_BYTES = 2048;
 
   static bool url_is(AsyncWebServerRequest *request, const char *path) {
 #ifdef USE_ESP32
@@ -130,9 +131,11 @@ class BresserHistoryHandler : public AsyncWebHandler {
         overflow = body_overflow_;
         stale = active_post_ != request;
         if (!stale && !overflow) payload = body_;
-        body_.clear();
-        active_post_ = nullptr;
-        body_overflow_ = false;
+        if (!stale) {
+          body_.clear();
+          active_post_ = nullptr;
+          body_overflow_ = false;
+        }
       }
       if (stale) {
         request->send(409, "application/json", "{\"error\":\"superseded request\"}");
@@ -142,7 +145,7 @@ class BresserHistoryHandler : public AsyncWebHandler {
         request->send(413, "application/json", "{\"error\":\"prefs payload too large\"}");
         return;
       }
-      while (!payload.empty() && (payload.back() == ' ' || payload.back() == '\\n' || payload.back() == '\\r' || payload.back() == '\\t')) payload.pop_back();
+      while (!payload.empty() && (payload.back() == ' ' || payload.back() == '\n' || payload.back() == '\r' || payload.back() == '\t')) payload.pop_back();
       if (payload.size() < 2 || payload.front() != '{' || payload.back() != '}') {
         request->send(400, "application/json", "{\"error\":\"invalid prefs payload\"}");
         return;
@@ -161,7 +164,7 @@ class BresserHistoryHandler : public AsyncWebHandler {
       current = prefs_json_;
     }
     if (current.empty()) current = "{}";
-    AsyncWebServerResponse *response = request->beginResponse(200, "application/json", current.c_str());
+    AsyncWebServerResponse *response = request->beginResponse(200, "application/json", current);
     response->addHeader("Cache-Control", "no-store");
     request->send(response);
   }

@@ -244,6 +244,7 @@ async function fetchServerSettings() {
   refreshProfileSelect();
   if (byId("settingsPanel")) buildSettingsPanel();
   syncThemeToggle();
+  setText("layoutStatus", MOCKUP ? layoutSavedMessage() : "Restored from the receiver · saved on flash and in this browser");
   queueRender();
 }
 
@@ -455,7 +456,6 @@ function applyPayload(payload) {
 function recordFrame(payload) {
   const value = payloadNumber(payload);
   if (!Number.isFinite(value)) return;
-  markChartsDirty();
   if (lastFrameCounter === value) return;
   const previous = frameEvents[frameEvents.length - 1];
   if (previous && value < previous.value) frameEvents.length = 0;
@@ -525,6 +525,7 @@ function sampleHistory() {
   weatherDirty = false;
   lastSampleFrame = frame;
   history.push(point);
+  markChartsDirty();
   if (history.length > MAX_POINTS) history.splice(0, history.length - MAX_POINTS);
   saveHistory();
   queueRender();
@@ -671,7 +672,6 @@ function rainDelta() {
 }
 
 async function fetchDeviceHistory() {
-  markChartsDirty();
   if (deviceHistoryLoading) return;
   deviceHistoryLoading = true;
   try {
@@ -685,6 +685,7 @@ async function fetchDeviceHistory() {
     }
     if (!data || !Array.isArray(data.samples)) throw new Error("Invalid history response");
     deviceHistory = data.samples.filter(point => point && Number.isFinite(point.time));
+    markChartsDirty();
     deviceRecords = data.records && typeof data.records === "object" ? data.records : {};
     deviceWindDirection = data.wind_direction_5m && Array.isArray(data.wind_direction_5m.bins)
       ? data.wind_direction_5m
@@ -1376,7 +1377,7 @@ function drawLinearGauge(canvas, value, config, valid) {
     context.strokeStyle = gaugeColor;
     context.lineWidth = 2;
     strokeLine(context, x, 20, x, baseline - 10);
-    context.fillStyle = config.color;
+    context.fillStyle = gaugeColor;
     context.beginPath();
     context.moveTo(x, baseline - 8);
     context.lineTo(x - 4, baseline - 14);
@@ -1506,7 +1507,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   const bottom = height - 32;
   let minTime, maxTime;
   if (selectedRange > 0) {
-    maxTime = Date.now();
+    maxTime = Math.max(Date.now(), ...points.map(point => point.time));
     minTime = maxTime - selectedRange;
   } else {
     minTime = Math.min(...points.map(point => point.time));
@@ -1563,6 +1564,9 @@ function drawChart(canvas, series, options, sourcePoints = history) {
       maximum += padding;
       span = maximum - minimum;
     }
+    if (Number.isFinite(limits.floor) && Number.isFinite(limits.ceiling)) {
+      span = Math.min(span, limits.ceiling - limits.floor);
+    }
     if (Number.isFinite(limits.floor) && minimum < limits.floor) {
       maximum = Math.max(maximum, limits.floor + span);
       minimum = limits.floor;
@@ -1571,6 +1575,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
       minimum = Math.min(minimum, limits.ceiling - span);
       maximum = limits.ceiling;
     }
+    if (Number.isFinite(limits.floor)) minimum = Math.max(minimum, limits.floor);
     return [minimum, maximum];
   };
   [minValue, maxValue] = padRange(minValue, maxValue, { floor: options.minFloor, ceiling: options.maxCeiling, minSpan: options.minSpan });
@@ -1656,6 +1661,10 @@ function drawChart(canvas, series, options, sourcePoints = history) {
   }
 
   const gapMs = options.gapMs || 90000;
+  context.save();
+  context.beginPath();
+  context.rect(left, top, right - left, bottom - top);
+  context.clip();
   if (options.type === "bar") {
     const barWidth = Math.max(4, Math.min(18, (300000 / (maxTime - minTime)) * (right - left)));
     context.fillStyle = series[0].color;
@@ -1670,6 +1679,7 @@ function drawChart(canvas, series, options, sourcePoints = history) {
     }
     context.globalAlpha = 1;
   }
+  context.restore();
   for (const item of series) {
     if (options.type === "bar") break;
     context.beginPath();
@@ -1757,6 +1767,7 @@ function bindControls() {
       } catch {
         // Storage may be blocked; the in-memory history is already cleared, so still re-render.
       }
+      markChartsDirty();
       queueRender();
     });
   }
@@ -1784,6 +1795,7 @@ function bindControls() {
         } else {
           await postEntity(`/number/${encodeURIComponent("Pressure Offset")}/set?value=${encodeURIComponent(value.toFixed(1))}`);
           await refreshEntity(ENTITY.pressureOffset);
+          await fetchDeviceHistory();
           setText("controlStatus", "Pressure offset saved on the receiver");
         }
         queueRender();
@@ -1979,7 +1991,7 @@ function setLayoutEditing(enabled) {
   }
   setText("layoutStatus", enabled
     ? "Drag a handle, or focus one and use ↑ / ↓ · release to save"
-    : layoutSavedMessage());
+    : (MOCKUP ? "Mockup layout saved in this browser" : "Saved on the receiver (flash) and in this browser"));
   queueRender();
 }
 
@@ -2121,6 +2133,7 @@ function buildSettingsPanel() {
   range.addEventListener("change", () => {
     prefs.range = Number(range.value);
     selectedRange = prefs.range;
+    markChartsDirty();
     savePrefs();
     document.querySelectorAll("[data-range]").forEach(button => {
       button.classList.toggle("active", Number(button.dataset.range) === selectedRange);
@@ -2141,7 +2154,9 @@ function buildSettingsPanel() {
         prefs.hidden.push(item.selector);
       }
       savePrefs();
+      markChartsDirty();
       applyHidden();
+      queueRender();
     });
     optionRow(visibilityGroup, ` ${item.label}`, checkbox);
   }
@@ -2578,7 +2593,7 @@ function bootstrap() {
 
     <section class="charts-section">
       <div class="section-heading">
-        <div><div class="section-kicker">Trends</div><h2>Receiver charts</h2></div>
+        <div><h2>Receiver charts</h2></div>
         <div class="range-buttons" aria-label="Chart time range">
           <button type="button" data-range="900000">15 min</button>
           <button type="button" data-range="3600000" class="active">1 hour</button>
