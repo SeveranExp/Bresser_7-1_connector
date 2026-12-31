@@ -77,9 +77,9 @@ relative links resolve to the firmware assets. See
 [`13 — Manual features and mockup`](13-manual-features-and-mockup.md) for the complete specification.
 
 Rendered default-layout captures are available for review: [overview](images/bresser-dashboard-mockup-overview.png)
-(1440 × 2271), [trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1471),
-[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
-[full page](images/bresser-dashboard-mockup-full.png) (1440 × 4448).
+(1680 × 1050), [trends](images/bresser-dashboard-mockup-trends.png) (1676 × 1471),
+[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1676 × 856), and
+[full page](images/bresser-dashboard-mockup-full.png) (1680 × 2600).
 
 **openHAB remains the long-term history and alerting system.** Its built-in persistence and Main UI
 widgets are the right place for days/weeks of trends, rain totals, notifications, and cross-node

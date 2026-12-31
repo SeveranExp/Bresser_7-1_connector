@@ -88,9 +88,11 @@ Layout preferences are saved separately in the same browser for design review.
 
 | Rendered overview | Rendered trends | Rendered diagnostics |
 |---|---|---|
-| [1440 × 2105](docs/images/bresser-dashboard-mockup-overview.png) | [1440 × 1376](docs/images/bresser-dashboard-mockup-trends.png) | [1440 × 759](docs/images/bresser-dashboard-mockup-diagnostics.png) |
+| [1680 × 1050](docs/images/bresser-dashboard-mockup-overview.png) | [1676 × 1471](docs/images/bresser-dashboard-mockup-trends.png) | [1676 × 856](docs/images/bresser-dashboard-mockup-diagnostics.png) |
 
-[Open the full-page rendered capture (1440 × 4399)](docs/images/bresser-dashboard-mockup-full.png).
+[Open the full-page rendered capture (1680 × 2600)](docs/images/bresser-dashboard-mockup-full.png):
+
+![Bresser dashboard — full-page capture of the live receiver UI](docs/images/bresser-dashboard-mockup-full.png)
 
 ## 🚀 Quick start
 
@@ -99,21 +101,54 @@ Use a **XIAO ESP32-S3 + Wio-SX1262 868 MHz** kit with the antenna attached. Plac
 directly below the roof-mounted sensor**, and power it over USB.
 
 ### 2️⃣ Add the ESPHome configuration
-Copy [`esphome/bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
-[`esphome/secrets.yaml.example`](esphome/secrets.yaml.example), and the complete
-[`esphome/includes/`](esphome/includes/), [`esphome/web/`](esphome/web/) **and
-[`esphome/vendor/`](esphome/vendor/)** directories into your
-ESPHome configuration directory, preserving the relative paths. Rename the example to `secrets.yaml`
-and fill in your Wi-Fi/API/OTA/MQTT secrets. The dashboard assets are named `bresser-dashboard.css` and
-`bresser-dashboard.js` so other ESPHome nodes can use different names. The decoder loads locally;
-no GitHub component fetch is needed.
+The repo is public, so you can reference it remotely or vendor everything locally.
+
+**Option A — one-line remote config (recommended).** Create a single file `bresser-xiao.yaml` in your
+ESPHome configuration directory:
+
+```yaml
+packages:
+  bresser: github://SeveranExp/Bresser_7-1_connector/esphome/bresser-xiao-esp32s3.yaml@main
+```
+
+and add your `secrets.yaml` (copy [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example) and
+fill in your Wi-Fi/API/OTA/MQTT secrets). That is all — ESPHome clones this repo into its package cache
+and resolves the decoder component (`vendor/`), the custom headers (`includes/`) and the dashboard
+assets (`web/`) inside the clone. Pin a release tag or commit instead of `@main` for reproducible
+builds.
+
+**Option B — full local copy (offline-friendly).** Copy the complete [`esphome/`](esphome/) folder —
+[`bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
+[`secrets.yaml.example`](esphome/secrets.yaml.example), [`includes/`](esphome/includes/),
+[`web/`](esphome/web/) and [`vendor/`](esphome/vendor/) — into your ESPHome configuration directory,
+preserving the relative paths, then rename the example to `secrets.yaml` and fill in the secrets. The
+decoder is vendored and loads locally; no GitHub fetch is needed. The dashboard assets are named
+`bresser-dashboard.css` and `bresser-dashboard.js` so other ESPHome nodes can use different names.
+
+If you keep your own local yaml and point `external_components` at this repository instead:
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/SeveranExp/Bresser_7-1_connector
+      ref: main
+      path: esphome/vendor/esphome-bresser/components
+    components: [bresser]
+```
+
+then only `vendor/` can be dropped — `includes/` and `web/` must stay next to your yaml, because
+`esphome: includes:` and the `web_server` `css_include`/`js_include` resolve against the local config
+directory, not the git clone.
 
 ### 3️⃣ Flash and explore
 Flash through the ESPHome dashboard or USB. Open the Bresser dashboard on **port 80** and watch
 **Frames Received** and **Last Raw Frame** — a frame should arrive roughly every 12 seconds. The
-charts start recording real samples in that browser; use openHAB for long-term history. Review the
-layout first with the [exact HTML mockup](docs/bresser-dashboard-mockup.html), then verify the live
-pressure-offset and record-reset controls on your LAN.
+charts start recording real samples in that browser; use openHAB for long-term history. The page footer
+shows the **dashboard version** (e.g. `dashboard v2.1.0`) — compare it with `DASHBOARD_VERSION` in
+[`esphome/web/bresser-dashboard.js`](esphome/web/bresser-dashboard.js) to confirm which build your
+receiver is serving. Review the layout first with the [exact HTML mockup](docs/bresser-dashboard-mockup.html),
+then verify the live pressure-offset and record-reset controls on your LAN.
 
 ### 4️⃣ Connect openHAB
 Add the device through openHAB's **ESPHome binding** using the native API on **port 6053**. Import
@@ -132,15 +167,15 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 |---|---|---|
 | ESPHome configuration | ✅ **Valid** | `esphome config` passed on **ESPHome 2026.12.3**, including the optional OLED package |
 | Decoder supply | ✅ **Vendored** | Unchanged `esphome-bresser` v1.0.0 snapshot; **1556/1556** golden vectors pass; no GitHub fetch |
-| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **57.0% flash (1045151 bytes)**, **50.0% RAM (170727 bytes)**; 43% of the smallest app partition free |
+| Firmware build | ✅ **Compiled** | ESP-IDF **6.1.1**; final build: **58.5% flash**, **49.5% RAM**; dashboard assets carry a version (`DASHBOARD_VERSION`, shown in the page footer) so you can confirm which build a receiver is serving |
 | On-device analytics | ✅ **Tested** | Host C++ tests, ESPHome validation, embedded-asset comparisons, and simulated dashboard analytics/history/layout/control checks pass |
-| RF hardware bring-up | 🟡 **Pending** | Flash the real XIAO; verify reception through the roof and check the GPIO38/RXEN behaviour |
-| openHAB integration | 🟡 **Pending** | Confirm entities on port `6053`, MQTT delivery, Rules DSL syntax, calendar persistence, and alert behavior |
+| RF hardware bring-up | ✅ **Receiving** | XIAO ESP32-S3 + SX1262 flashed and live: Bresser 7-in-1 `id=43746` frames decode every ~12 s at ≈ −76 dBm through the roof-mounted station |
+| openHAB integration | ✅ **Connected** | Device added via the native **ESPHome binding on port `6053`** — all sensors/binary sensors/number/button entities appear as items; MQTT discovery topics also publish for other consumers |
 | OLED display | ⚪ **Optional** | SSD1306 package is ready but disabled by default |
 
-> **Validation boundary:** configuration, compilation, host analytics, and simulated dashboard/layout/
-> control checks are verified; RF reception, MQTT/openHAB rules and persistence, and physical dashboard
-> rendering/dynamic layout controls still need to be tested on your hardware.
+> **Validation boundary:** configuration, compilation, host analytics, simulated dashboard/layout/control
+> checks, RF reception, and the openHAB native-API integration are verified on hardware. Remaining:
+> openHAB Rules DSL, calendar persistence and alert behavior on the openHAB side.
 
 ## 🗺️ Documentation
 

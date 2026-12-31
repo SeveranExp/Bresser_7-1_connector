@@ -133,11 +133,11 @@ timestamped records and reset control, seven trend charts—including dual-axis 
 transmitter-change status, alerts, diagnostics, raw frames, responsive breakpoints, browser-history
 control, and the five dynamic sections described below.
 
-Rendered default-layout captures (all 1440 px wide) are included for visual review:
-[overview](images/bresser-dashboard-mockup-overview.png) (1440 × 2271),
-[trends](images/bresser-dashboard-mockup-trends.png) (1440 × 1471),
-[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1440 × 706), and
-[full page](images/bresser-dashboard-mockup-full.png) (1440 × 4448).
+Rendered default-layout captures (all 1680 px wide) are included for visual review:
+[overview](images/bresser-dashboard-mockup-overview.png) (1680 × 1050),
+[trends](images/bresser-dashboard-mockup-trends.png) (1676 × 1471),
+[diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1676 × 856), and
+[full page](images/bresser-dashboard-mockup-full.png) (1680 × 2600).
 
 ![Rendered Bresser dashboard overview](images/bresser-dashboard-mockup-overview.png)
 
