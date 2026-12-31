@@ -137,7 +137,7 @@ Rendered default-layout captures (all 1680 px wide) are included for visual revi
 [overview](images/bresser-dashboard-mockup-overview.png) (1680 × 1050),
 [trends](images/bresser-dashboard-mockup-trends.png) (1676 × 1471),
 [diagnostics](images/bresser-dashboard-mockup-diagnostics.png) (1676 × 856), and
-[full page](images/bresser-dashboard-mockup-full.png) (1680 × 2600).
+[full page](images/bresser-dashboard-mockup-full.png) (1680 × 4467).
 
 ![Rendered Bresser dashboard overview](images/bresser-dashboard-mockup-overview.png)
 

@@ -90,7 +90,7 @@ Layout preferences are saved separately in the same browser for design review.
 |---|---|---|
 | [1680 × 1050](docs/images/bresser-dashboard-mockup-overview.png) | [1676 × 1471](docs/images/bresser-dashboard-mockup-trends.png) | [1676 × 856](docs/images/bresser-dashboard-mockup-diagnostics.png) |
 
-[Open the full-page rendered capture (1680 × 2600)](docs/images/bresser-dashboard-mockup-full.png):
+[Open the full-page rendered capture (1680 × 4467)](docs/images/bresser-dashboard-mockup-full.png):
 
 ![Bresser dashboard — full-page capture of the live receiver UI](docs/images/bresser-dashboard-mockup-full.png)
 
