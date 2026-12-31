@@ -300,9 +300,9 @@ void test_rain_windows_and_reset_total() {
     FakeReading reading;
     reading.rain = 100.0f + 0.1f * i;
     process(analytics, reading, i * 60, epoch + i * 60);
-    if (i == 5) expect(!std::isfinite(analytics.rain_rate_10m()), "ten-minute rate waits for a full window");
+    if (i == 1) expect(!std::isfinite(analytics.rain_rate_10m()), "ten-minute rate waits for minimum coverage");
   }
-  near(analytics.rain_rate_10m(), 6.0f, 0.02f, "ten-minute rain rate uses a complete window");
+  near(analytics.rain_rate_10m(), 6.6f, 0.02f, "ten-minute rain rate normalizes by actual coverage");
   near(analytics.rain_total_1h(), 6.0f, 0.02f, "one-hour rain total uses a complete window");
   near(analytics.rain_total_since_reset(), 6.0f, 0.02f, "rain total accumulates positive deltas");
   analytics.reset_records();
@@ -316,7 +316,7 @@ void test_rain_windows_and_reset_total() {
 void test_records_and_wind_histogram() {
   BresserAnalytics analytics;
   analytics.set_pressure_offset(2.0f);
-  const uint32_t epoch = 1700000000;
+  const uint32_t epoch = 1700000100;  // aligned to a 5-minute aggregate bucket
   const float temperatures[] = {10, 12, 11, 13};
   const float directions[] = {350, 10, 90, 350};
   for (uint32_t i = 0; i < 4; i++) {
@@ -327,7 +327,7 @@ void test_records_and_wind_histogram() {
     reading.wind_direction = directions[i];
     reading.uv_index = 1.0f + i;
     process(analytics, reading, i * 12, epoch + i * 12);
-    analytics.process_pressure(1000.0f + i, i * 12 * 1000, epoch + i * 12);
+    analytics.process_pressure(1000.0f + i, i * 60 * 1000, epoch + i * 60);
   }
   analytics.tick(36000, epoch + 36);
   const BresserAnalytics::Records records = analytics.records();
@@ -414,7 +414,7 @@ void test_history_and_capacity() {
     FakeReading reading;
     process(bounded, reading, i * 12, epoch + i * 12);
   }
-  expect(bounded.raw_sample_count() == 720.0f, "raw history remains bounded");
+  expect(bounded.raw_sample_count() == 360.0f, "raw history remains bounded");
   expect(bounded.aggregate_sample_count() <= 288.0f, "aggregate history remains bounded");
   const std::string bounded_raw = bounded.history_json(true, 360);
   const std::string bounded_aggregate = bounded.history_json(false);
@@ -422,6 +422,66 @@ void test_history_and_capacity() {
   expect(bounded_aggregate.find("\"resolution\":\"5m\"") != std::string::npos, "wrapped aggregate ring serializes");
   std::ofstream("/tmp/bresser-analytics-bounded-raw.json") << bounded_raw;
   std::ofstream("/tmp/bresser-analytics-bounded-aggregate.json") << bounded_aggregate;
+}
+
+
+void test_high_frequency_pressure_updates() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000100;
+  // BME68x publishing every 10 s with ±0.02 hPa jitter for 3 h.
+  for (uint32_t i = 0; i <= 1080; i++) {
+    const float jitter = (i % 2 == 0) ? 0.02f : -0.02f;
+    analytics.process_pressure(1010.0f + 0.001f * i + jitter, i * 10 * 1000, epoch + i * 10);
+  }
+  analytics.tick(1080 * 10 * 1000, epoch + 10800);
+  // 256-slot minute-spaced buffer covers ~4.26 h: tendency window (3 h) is satisfied.
+  near(analytics.pressure_tendency(), 1.08f, 0.2f, "high-frequency pressure still yields a 3 h tendency");
+  expect(std::isfinite(analytics.pressure_tendency()), "tendency is valid despite jitter");
+}
+
+void test_small_backward_sntp_jump_preserves_history() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000100;
+  FakeReading reading;
+  for (uint32_t i = 0; i < 6; i++) process(analytics, reading, i * 60, epoch + i * 60);  // buckets 0..1
+  expect(analytics.aggregate_sample_count() == 2.0f, "two aggregates before clock step");
+  // NTP steps the clock back into the previous 5-minute bucket.
+  for (uint32_t i = 0; i < 2; i++) process(analytics, reading, 360 + i * 10, epoch + 240 + i * 10);
+  expect(analytics.aggregate_sample_count() == 2.0f, "small backward NTP step keeps aggregate history");
+  const std::string json = analytics.history_json(false);
+  expect(json.find("\"samples\":3") != std::string::npos, "stepped-back samples reuse the latest aggregate bucket");
+}
+
+void test_single_dropped_rf_frame_keeps_rain_windows() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000100;
+  FakeReading reading;
+  reading.rain = 50.0f;
+  process(analytics, reading, 0, epoch);
+  for (uint32_t i = 1; i <= 310; i++) {
+    const uint32_t t = (i == 150) ? i * 12 + 14 : i * 12;  // one 26 s gap at i=150
+    reading.rain = 50.0f + 0.1f * (i % 100);
+    if (i == 100 || i == 200 || i == 300) reading.rain = 50.0f;  // counter wraps stay monotonic-safe
+    process(analytics, reading, t, epoch + t);
+  }
+  analytics.tick(310 * 12 * 1000, epoch + 3720);
+  expect(std::isfinite(analytics.rain_total_1h()), "single dropped frame does not NaN the 1 h rain total");
+  expect(std::isfinite(analytics.rain_rate_10m()), "single dropped frame does not NaN the 10 m rain rate");
+}
+
+void test_reset_records_clears_rain_event() {
+  BresserAnalytics analytics;
+  const uint32_t epoch = 1700000100;
+  FakeReading reading;
+  reading.rain = 10.0f;
+  process(analytics, reading, 0, epoch);
+  reading.rain = 10.3f;
+  process(analytics, reading, 12, epoch + 12);
+  expect(analytics.rain_event_total() > 0.0f, "rain event accumulates before reset");
+  expect(analytics.rain_active(), "rain is active before reset");
+  analytics.reset_records();
+  near(analytics.rain_event_total(), 0.0f, 0.0001f, "reset clears rain event total");
+  expect(!analytics.rain_active(), "reset clears rain active flag");
 }
 
 int main() {
@@ -438,6 +498,10 @@ int main() {
   test_records_and_wind_histogram();
   test_plausibility_and_offline();
   test_history_and_capacity();
+  test_high_frequency_pressure_updates();
+  test_small_backward_sntp_jump_preserves_history();
+  test_single_dropped_rf_frame_keeps_rain_windows();
+  test_reset_records_clears_rain_event();
   if (failures != 0) {
     std::cerr << failures << " analytics test(s) failed\n";
     return 1;

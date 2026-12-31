@@ -63,3 +63,24 @@ minute (`preferences: flash_write_interval: 1min`).
 - **Copy/polish**: 24 h timestamps everywhere, last-seen shows HH:mm:ss with raw ISO in the
   tooltip, duplicate UV scale removed, pressure tendency bar is center-zero diverging,
   metric number badges removed, `current` section default-collapsed.
+
+## v3.2 backend fixes (NVS prefs, analytics hardening, publish churn)
+
+- **Prefs storage moved from a 254-byte flash global to NVS** (`bresser_ui/prefs`,
+  2048-byte cap): the global truncated mid-JSON on reboot. The handler now guards
+  `prefs_json_`/`body_` with a mutex, tracks the active POST request, rejects
+  oversized payloads with 413, validates the JSON braces with 400, loads at boot
+  (`load_prefs()` in `on_boot` with `priority: -100` so the web server exists),
+  and flushes dirty prefs to NVS from a 60 s interval.
+- **Analytics**: `process_pressure` pushes minute-spaced samples regardless of value
+  jitter (tendency/storm-watch no longer starve at 10–15 s MQTT rates); small
+  backward SNTP steps (<=1 h) reuse the latest aggregate bucket instead of wiping
+  24 h of history; `rain_total_` freshness relaxed to the 45 s link-stale threshold;
+  `rain_rate_10m` uses the shared rate path with 2 min minimum coverage; rain deltas
+  below 0.05 mm are ignored; `reset_records` also clears the rain event state;
+  `write_history_json` snapshots under the mutex and serializes after unlocking;
+  record pressure min/max are serialized with the pressure offset applied;
+  `RAW_CAPACITY` 720 -> 360 (frees ~16 KB SRAM, RAM 50.0% -> 45.2%).
+- **Publish churn**: derived template sensors poll at 15 s with a
+  `delta 0.001 / heartbeat 60s` filter; the two diagnostic text sensors dedupe via
+  a static last-value; the eight derived binary sensors publish only on change.

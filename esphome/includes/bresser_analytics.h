@@ -8,13 +8,14 @@
 #include <cstdio>
 #include <limits>
 #include <mutex>
+#include <vector>
 #include <optional>
 #include <string>
 #include <utility>
 
 class BresserAnalytics {
  public:
-  static constexpr size_t RAW_CAPACITY = 720;
+  static constexpr size_t RAW_CAPACITY = 360;
   static constexpr size_t AGGREGATE_CAPACITY = 288;
   static constexpr size_t PRESSURE_CAPACITY = 256;
   static constexpr uint32_t NOMINAL_FRAME_MS = 12000;
@@ -163,6 +164,9 @@ class BresserAnalytics {
     std::lock_guard<std::mutex> lock(mutex_);
     records_ = Records{};
     rain_total_since_reset_ = 0.0f;
+    rain_event_total_ = 0.0f;
+    last_rain_event_total_ = 0.0f;
+    rain_active_ = false;
   }
 
   void process_pressure(float hpa, uint32_t now_ms, uint32_t epoch_s) {
@@ -173,7 +177,7 @@ class BresserAnalytics {
     bool push = pressure_count_ == 0;
     if (!push) {
       const PressureSample &latest = pressure_at_(pressure_count_ - 1);
-      push = hpa != latest.hpa || static_cast<uint32_t>(now_ms - latest.time_ms) >= 60000;
+      push = static_cast<uint32_t>(now_ms - latest.time_ms) >= 60000;
     }
     if (push) {
       PressureSample sample{now_ms, valid_epoch_(epoch_s) ? epoch_s : 0, hpa};
@@ -212,8 +216,7 @@ class BresserAnalytics {
 
   float rain_rate_10m() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    const float total = rain_total_(10 * 60 * 1000);
-    return std::isfinite(total) ? total * 6.0f : NAN;
+    return rain_rate_(10 * 60 * 1000, 2 * 60 * 1000);
   }
 
   float rain_total_1h() const {
@@ -455,65 +458,78 @@ class BresserAnalytics {
 
   template<typename Emit>
   void write_history_json(bool raw, size_t limit, Emit &&emit) const {
-    std::lock_guard<std::mutex> lock(mutex_);
     limit = std::max<size_t>(1, limit);
-    std::string out;
-    out.reserve(512);
-    out += "{\"resolution\":\"";
-    out += raw ? "raw" : "5m";
-    out += "\",\"time_base\":\"epoch_ms\",\"raw_samples\":";
-    append_uint_(out, raw_count_);
-    out += ",\"aggregate_samples\":";
-    append_uint_(out, aggregate_count_);
-    out += ",\"pressure_offset\":";
-    append_float_(out, pressure_offset_);
-    out += ",\"rain_total_since_reset\":";
-    append_float_(out, rain_total_since_reset_);
-    out += ",\"records\":{";
-    append_record_(out, "temperature_min", records_.temperature_min);
-    out += ',';
-    append_record_(out, "temperature_max", records_.temperature_max);
-    out += ',';
-    append_record_(out, "humidity_min", records_.humidity_min);
-    out += ',';
-    append_record_(out, "humidity_max", records_.humidity_max);
-    out += ',';
-    append_record_(out, "wind_gust_max", records_.wind_gust_max);
-    out += ',';
-    append_record_(out, "pressure_min", records_.pressure_min);
-    out += ',';
-    append_record_(out, "pressure_max", records_.pressure_max);
-    out += ',';
-    append_record_(out, "uv_max", records_.uv_max);
-    out += "},\"wind_direction_5m\":{";
-    const WindDirectionHistogram histogram = wind_direction_histogram_();
-    out += "\"samples\":";
-    append_uint_(out, histogram.samples);
-    out += ",\"coverage_s\":";
-    append_uint_(out, histogram.coverage_s);
-    out += ",\"bins\":[";
-    for (size_t i = 0; i < histogram.bins.size(); i++) {
-      if (i != 0) out += ',';
-      append_uint_(out, histogram.bins[i]);
+    // Snapshot everything the serializer needs while holding the lock, then
+    // release it before formatting/emitting so HTTP never blocks RF ingestion.
+    std::string header;
+    std::vector<WeatherSample> raw_slice;
+    std::vector<AggregateSample> aggregate_slice;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      header.reserve(512);
+      header += "{\"resolution\":\"";
+      header += raw ? "raw" : "5m";
+      header += "\",\"time_base\":\"epoch_ms\",\"raw_samples\":";
+      append_uint_(header, raw_count_);
+      header += ",\"aggregate_samples\":";
+      append_uint_(header, aggregate_count_);
+      header += ",\"pressure_offset\":";
+      append_float_(header, pressure_offset_);
+      header += ",\"rain_total_since_reset\":";
+      append_float_(header, rain_total_since_reset_);
+      header += ",\"records\":{";
+      append_record_(header, "temperature_min", records_.temperature_min);
+      header += ',';
+      append_record_(header, "temperature_max", records_.temperature_max);
+      header += ',';
+      append_record_(header, "humidity_min", records_.humidity_min);
+      header += ',';
+      append_record_(header, "humidity_max", records_.humidity_max);
+      header += ',';
+      append_record_(header, "wind_gust_max", records_.wind_gust_max);
+      header += ',';
+      append_record_offset_(header, "pressure_min", records_.pressure_min, pressure_offset_);
+      header += ',';
+      append_record_offset_(header, "pressure_max", records_.pressure_max, pressure_offset_);
+      header += ',';
+      append_record_(header, "uv_max", records_.uv_max);
+      header += "},\"wind_direction_5m\":{";
+      const WindDirectionHistogram histogram = wind_direction_histogram_();
+      header += "\"samples\":";
+      append_uint_(header, histogram.samples);
+      header += ",\"coverage_s\":";
+      append_uint_(header, histogram.coverage_s);
+      header += ",\"bins\":[";
+      for (size_t i = 0; i < histogram.bins.size(); i++) {
+        if (i != 0) header += ',';
+        append_uint_(header, histogram.bins[i]);
+      }
+      header += "]},\"samples\":[";
+      if (raw) {
+        size_t valid = 0;
+        for (size_t i = 0; i < raw_count_; i++) {
+          if (raw_at_(i).epoch_s != 0) valid++;
+        }
+        size_t skip = valid > limit ? valid - limit : 0;
+        for (size_t i = 0; i < raw_count_; i++) {
+          const WeatherSample &sample = raw_at_(i);
+          if (sample.epoch_s == 0) continue;
+          if (skip > 0) {
+            skip--;
+            continue;
+          }
+          raw_slice.push_back(sample);
+        }
+      } else {
+        const size_t begin = aggregate_count_ > limit ? aggregate_count_ - limit : 0;
+        for (size_t i = begin; i < aggregate_count_; i++) aggregate_slice.push_back(aggregate_at_(i));
+      }
     }
-    out += "]},\"samples\":[";
-    emit(out);
-    out.clear();
 
+    std::string out = header;
     bool first = true;
     if (raw) {
-      size_t valid = 0;
-      for (size_t i = 0; i < raw_count_; i++) {
-        if (raw_at_(i).epoch_s != 0) valid++;
-      }
-      size_t skip = valid > limit ? valid - limit : 0;
-      for (size_t i = 0; i < raw_count_; i++) {
-        const WeatherSample &sample = raw_at_(i);
-        if (sample.epoch_s == 0) continue;
-        if (skip > 0) {
-          skip--;
-          continue;
-        }
+      for (const WeatherSample &sample : raw_slice) {
         if (!first) out += ',';
         first = false;
         out += "{\"time\":";
@@ -547,9 +563,7 @@ class BresserAnalytics {
         }
       }
     } else {
-      const size_t start = aggregate_count_ > limit ? aggregate_count_ - limit : 0;
-      for (size_t i = start; i < aggregate_count_; i++) {
-        const AggregateSample &sample = aggregate_at_(i);
+      for (const AggregateSample &sample : aggregate_slice) {
         if (!first) out += ',';
         first = false;
         out += "{\"time\":";
@@ -584,7 +598,6 @@ class BresserAnalytics {
     out += "]}";
     emit(out);
   }
-
   std::string history_json(bool raw = false, size_t limit = AGGREGATE_CAPACITY) const {
     std::string result;
     write_history_json(raw, limit, [&result](const std::string &chunk) { result += chunk; });
@@ -621,6 +634,12 @@ class BresserAnalytics {
     char buffer[32];
     std::snprintf(buffer, sizeof(buffer), "%.3f", static_cast<double>(value));
     out += buffer;
+  }
+
+  static void append_record_offset_(std::string &out, const char *name, const Extreme &record, float offset) {
+    Extreme shifted = record;
+    if (std::isfinite(shifted.value) && std::isfinite(offset)) shifted.value += offset;
+    append_record_(out, name, shifted);
   }
 
   static void append_record_(std::string &out, const char *name, const Extreme &record) {
@@ -696,8 +715,15 @@ class BresserAnalytics {
       return aggregates_[(aggregate_next_ + AGGREGATE_CAPACITY - 1) % AGGREGATE_CAPACITY];
     }
     if (aggregate_count_ > 0 && bucket < latest_aggregate_bucket_) {
-      aggregate_count_ = 0;
-      aggregate_next_ = 0;
+      const uint32_t behind = latest_aggregate_bucket_ - bucket;
+      if (behind > 12) {
+        // >1 h backward clock jump: history is no longer aligned, reset.
+        aggregate_count_ = 0;
+        aggregate_next_ = 0;
+      } else {
+        // Small backward NTP step (<=1 h): keep history, reuse the latest bucket.
+        return aggregates_[(aggregate_next_ + AGGREGATE_CAPACITY - 1) % AGGREGATE_CAPACITY];
+      }
     }
     AggregateSample sample{};
     sample.epoch_s = bucket * AGGREGATE_INTERVAL_S;
@@ -744,7 +770,7 @@ class BresserAnalytics {
     if (have_rain_counter_ && std::isfinite(last_rain_counter_)) {
       if (counter >= last_rain_counter_) {
         delta = counter - last_rain_counter_;
-        if (delta > 0) {
+        if (delta >= 0.05f) {
           if (!rain_active_) {
             rain_active_ = true;
             rain_event_total_ = 0.0f;
@@ -815,7 +841,7 @@ class BresserAnalytics {
         have_previous = true;
       }
     }
-    if (!have_window_sample || oldest_age < window_ms || newest_age > 2 * NOMINAL_FRAME_MS) return NAN;
+    if (!have_window_sample || oldest_age < window_ms || newest_age > LINK_STALE_MS) return NAN;
     return rain_sum;
   }
 

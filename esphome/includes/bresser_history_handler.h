@@ -2,15 +2,22 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
+#include <mutex>
 #include <string>
 
 #include "bresser_analytics.h"
+#include "esphome/core/log.h"
 #include "esphome/components/web_server_base/web_server_base.h"
+
+#ifdef USE_ESP32
+#include <nvs.h>
+#include <nvs_flash.h>
+#endif
 
 class BresserHistoryHandler : public AsyncWebHandler {
  public:
   void set_analytics(BresserAnalytics *analytics) { analytics_ = analytics; }
-  void set_prefs(std::string *prefs) { prefs_ = prefs; }
 
   bool register_handler() {
     if (registered_) return true;
@@ -22,6 +29,51 @@ class BresserHistoryHandler : public AsyncWebHandler {
     return true;
   }
 
+  // Called once from on_boot: load persisted dashboard prefs from NVS.
+  void load_prefs() {
+#ifdef USE_ESP32
+    std::lock_guard<std::mutex> lock(prefs_mutex_);
+    nvs_handle handle;
+    if (nvs_open("bresser_ui", NVS_READONLY, &handle) != ESP_OK) return;
+    size_t length = 0;
+    if (nvs_get_str(handle, "prefs", nullptr, &length) == ESP_OK && length > 0 && length <= 2048) {
+      std::string value(length - 1, '\0');
+      if (nvs_get_str(handle, "prefs", value.data(), &length) == ESP_OK) {
+        value.resize(length > 0 ? length - 1 : 0);
+        prefs_json_ = value;
+      }
+    }
+    nvs_close(handle);
+#endif
+  }
+
+  // Called from a 60 s interval: flush dirty prefs to NVS outside the lock.
+  void flush_prefs() {
+#ifdef USE_ESP32
+    std::string pending;
+    {
+      std::lock_guard<std::mutex> lock(prefs_mutex_);
+      if (!prefs_dirty_) return;
+      pending = prefs_json_;
+      prefs_dirty_ = false;
+    }
+    nvs_handle handle;
+    if (nvs_open("bresser_ui", NVS_READWRITE, &handle) != ESP_OK) {
+      std::lock_guard<std::mutex> lock(prefs_mutex_);
+      prefs_dirty_ = true;
+      return;
+    }
+    const esp_err_t set_result = nvs_set_str(handle, "prefs", pending.c_str());
+    const esp_err_t commit_result = nvs_commit(handle);
+    nvs_close(handle);
+    if (set_result != ESP_OK || commit_result != ESP_OK) {
+      ESP_LOGW("bresser_history", "NVS prefs write failed (set=%d commit=%d)", set_result, commit_result);
+      std::lock_guard<std::mutex> lock(prefs_mutex_);
+      prefs_dirty_ = true;
+    }
+#endif
+  }
+
   bool canHandle(AsyncWebServerRequest *request) const override {
     if (request->method() == HTTP_GET && url_is(request, "/api/bresser/history")) return true;
     if (request->method() == HTTP_GET || request->method() == HTTP_POST) {
@@ -31,10 +83,19 @@ class BresserHistoryHandler : public AsyncWebHandler {
   }
 
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override {
-    if (request->method() == HTTP_POST && url_is(request, "/api/bresser/prefs")) {
-      if (index == 0) body_.clear();
-      if (body_.size() + len < 8192) body_.append(reinterpret_cast<const char *>(data), len);
+    if (request->method() != HTTP_POST || !url_is(request, "/api/bresser/prefs")) return;
+    std::lock_guard<std::mutex> lock(prefs_mutex_);
+    if (index == 0) {
+      body_.clear();
+      active_post_ = request;
+      body_overflow_ = false;
     }
+    if (active_post_ != request) return;
+    if (total > 2048 || body_.size() + len > 2048) {
+      body_overflow_ = true;
+      return;
+    }
+    body_.append(reinterpret_cast<const char *>(data), len);
   }
 
   void handleRequest(AsyncWebServerRequest *request) override {
@@ -48,6 +109,8 @@ class BresserHistoryHandler : public AsyncWebHandler {
   bool isRequestHandlerTrivial() const override { return false; }
 
  private:
+  static constexpr size_t PREFS_MAX_BYTES = 2048;
+
   static bool url_is(AsyncWebServerRequest *request, const char *path) {
 #ifdef USE_ESP32
     char url_buffer[AsyncWebServerRequest::URL_BUF_SIZE];
@@ -59,18 +122,48 @@ class BresserHistoryHandler : public AsyncWebHandler {
 
   void handle_prefs(AsyncWebServerRequest *request) {
     if (request->method() == HTTP_POST) {
-      if (prefs_ == nullptr || body_.empty() || body_.front() != '{') {
-        request->send(400, "application/json", "{\"error\":\"invalid prefs payload\"}");
+      std::string payload;
+      bool overflow = false;
+      bool stale = false;
+      {
+        std::lock_guard<std::mutex> lock(prefs_mutex_);
+        overflow = body_overflow_;
+        stale = active_post_ != request;
+        if (!stale && !overflow) payload = body_;
         body_.clear();
+        active_post_ = nullptr;
+        body_overflow_ = false;
+      }
+      if (stale) {
+        request->send(409, "application/json", "{\"error\":\"superseded request\"}");
         return;
       }
-      *prefs_ = body_;
-      body_.clear();
+      if (overflow) {
+        request->send(413, "application/json", "{\"error\":\"prefs payload too large\"}");
+        return;
+      }
+      while (!payload.empty() && (payload.back() == ' ' || payload.back() == '\\n' || payload.back() == '\\r' || payload.back() == '\\t')) payload.pop_back();
+      if (payload.size() < 2 || payload.front() != '{' || payload.back() != '}') {
+        request->send(400, "application/json", "{\"error\":\"invalid prefs payload\"}");
+        return;
+      }
+      {
+        std::lock_guard<std::mutex> lock(prefs_mutex_);
+        prefs_json_ = payload;
+        prefs_dirty_ = true;
+      }
       request->send(200, "application/json", "{\"ok\":true}");
       return;
     }
-    const std::string current = prefs_ != nullptr ? *prefs_ : std::string("{}");
-    request->send(200, "application/json", current.empty() ? "{}" : current.c_str());
+    std::string current;
+    {
+      std::lock_guard<std::mutex> lock(prefs_mutex_);
+      current = prefs_json_;
+    }
+    if (current.empty()) current = "{}";
+    AsyncWebServerResponse *response = request->beginResponse(200, "application/json", current.c_str());
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
   }
 
   void handle_history(AsyncWebServerRequest *request) {
@@ -84,7 +177,7 @@ class BresserHistoryHandler : public AsyncWebHandler {
       const long requested = std::strtol(request->arg("limit").c_str(), nullptr, 10);
       if (requested > 0) limit = static_cast<size_t>(requested);
     }
-    limit = std::min(limit, raw ? static_cast<size_t>(360) : BresserAnalytics::AGGREGATE_CAPACITY);
+    limit = std::min(limit, raw ? BresserAnalytics::RAW_CAPACITY : BresserAnalytics::AGGREGATE_CAPACITY);
 
     AsyncResponseStream *response = request->beginResponseStream("application/json");
     response->addHeader("Cache-Control", "no-store");
@@ -94,10 +187,13 @@ class BresserHistoryHandler : public AsyncWebHandler {
     request->send(response);
   }
 
- private:
   BresserAnalytics *analytics_{nullptr};
-  std::string *prefs_{nullptr};
+  std::mutex prefs_mutex_;
+  std::string prefs_json_;
+  bool prefs_dirty_{false};
   std::string body_;
+  AsyncWebServerRequest *active_post_{nullptr};
+  bool body_overflow_{false};
   bool registered_{false};
 };
 

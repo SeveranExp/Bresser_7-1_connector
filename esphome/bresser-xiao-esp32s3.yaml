@@ -57,10 +57,11 @@ esphome:
     - includes/bresser_analytics.h
     - includes/bresser_history_handler.h
   on_boot:
+    priority: -100  # after web_server setup so the handler registers first try
     then:
       - lambda: |-
           bresser_history_handler.set_analytics(&bresser_analytics);
-          bresser_history_handler.set_prefs(&id(dashboard_prefs));
+          bresser_history_handler.load_prefs();
           bresser_history_handler.register_handler();
           if (id(pressure_offset).has_state()) {
             bresser_analytics.set_pressure_offset(id(pressure_offset).state);
@@ -99,15 +100,6 @@ globals:
     type: int
     restore_value: false
     initial_value: "0"
-  # Dashboard settings (theme/range/density/hidden sections, active layout) are
-  # stored here and persisted to flash, served via /api/bresser/prefs. ESPHome caps
-  # restored strings at 254 bytes, so the JS sends a compact document (prefs +
-  # active layout profile only; extra named profiles stay in the browser cache).
-  - id: dashboard_prefs
-    type: std::string
-    restore_value: true
-    max_restore_data_length: 254
-
 # Batch preference writes to flash once a minute to limit flash wear.
 preferences:
   flash_write_interval: 1min
@@ -170,41 +162,26 @@ interval:
           if (now.is_valid()) epoch = (uint32_t) now.timestamp;
           bresser_analytics.tick(millis(), epoch);
       - lambda: |-
-          if (!bresser_history_handler.register_handler()) {
-            ESP_LOGW("bresser_history", "Waiting for the web server");
-          }
-      - binary_sensor.template.publish:
-          id: rain_active
-          state: !lambda |-
-            return bresser_analytics.rain_active();
-      - binary_sensor.template.publish:
-          id: wind_lull
-          state: !lambda |-
-            return bresser_analytics.wind_lull();
-      - binary_sensor.template.publish:
-          id: decoded_link_stale
-          state: !lambda |-
-            return bresser_analytics.link_stale();
-      - binary_sensor.template.publish:
-          id: decoded_link_offline
-          state: !lambda |-
-            return bresser_analytics.link_offline();
-      - binary_sensor.template.publish:
-          id: measurement_plausibility_warning
-          state: !lambda |-
-            return bresser_analytics.plausibility_warning();
-      - binary_sensor.template.publish:
-          id: pressure_input_stale
-          state: !lambda |-
-            return bresser_analytics.pressure_stale();
-      - binary_sensor.template.publish:
-          id: pressure_falling_fast
-          state: !lambda |-
-            return bresser_analytics.pressure_falling_fast();
-      - binary_sensor.template.publish:
-          id: storm_watch
-          state: !lambda |-
-            return bresser_analytics.storm_watch();
+          bresser_history_handler.register_handler();
+      # Publish the derived binary sensors only when their state actually changes,
+      # instead of re-broadcasting every 5 s to the API, SSE clients and logger.
+      - lambda: |-
+          auto publish_if_changed = [](auto *sensor, bool next) {
+            if (!sensor->has_state() || sensor->state != next) sensor->publish_state(next);
+          };
+          publish_if_changed(id(rain_active), bresser_analytics.rain_active());
+          publish_if_changed(id(wind_lull), bresser_analytics.wind_lull());
+          publish_if_changed(id(decoded_link_stale), bresser_analytics.link_stale());
+          publish_if_changed(id(decoded_link_offline), bresser_analytics.link_offline());
+          publish_if_changed(id(measurement_plausibility_warning), bresser_analytics.plausibility_warning());
+          publish_if_changed(id(pressure_input_stale), bresser_analytics.pressure_stale());
+          publish_if_changed(id(pressure_falling_fast), bresser_analytics.pressure_falling_fast());
+          publish_if_changed(id(storm_watch), bresser_analytics.storm_watch());
+
+  - interval: 60s
+    then:
+      - lambda: |-
+          bresser_history_handler.flush_prefs();
 
 # --- Radio ------------------------------------------------------------------
 # XIAO ESP32-S3 + Wio-SX1262 kit pin mapping (Meshtastic seeed_xiao_s3 variant):
@@ -339,7 +316,11 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    update_interval: 30s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.dew_point();
 
@@ -350,7 +331,11 @@ sensor:
     state_class: measurement
     icon: "mdi:water"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.absolute_humidity();
 
@@ -361,7 +346,11 @@ sensor:
     state_class: measurement
     icon: "mdi:thermometer"
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.dew_point_spread();
 
@@ -372,7 +361,11 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.wind_chill();
 
@@ -383,7 +376,11 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.heat_index();
 
@@ -394,7 +391,11 @@ sensor:
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.feels_like();
 
@@ -404,7 +405,11 @@ sensor:
     unit_of_measurement: "bft"
     icon: "mdi:weather-windy"
     accuracy_decimals: 0
-    update_interval: 30s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       float v = id(bresser_wind_speed).state;
       if (isnan(v)) return NAN;
@@ -424,7 +429,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_rate_5m();
 
@@ -436,7 +445,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_rate_1h();
 
@@ -448,7 +461,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_rate_10m();
 
@@ -460,7 +477,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 3
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_total_1h();
 
@@ -472,7 +493,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 3
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_total_since_reset();
 
@@ -484,7 +509,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-rainy"
     accuracy_decimals: 3
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rain_event_total();
 
@@ -496,7 +525,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-windy"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.wind_speed_average();
 
@@ -508,7 +541,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-windy"
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.wind_gust_maximum();
 
@@ -520,7 +557,11 @@ sensor:
     state_class: measurement_angle
     icon: "mdi:compass"
     accuracy_decimals: 0
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.wind_direction_average();
 
@@ -530,7 +571,11 @@ sensor:
     state_class: measurement
     icon: "mdi:weather-windy-variant"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.wind_gust_factor();
 
@@ -542,7 +587,11 @@ sensor:
     icon: "mdi:counter"
     accuracy_decimals: 0
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.decoded_frames();
 
@@ -554,7 +603,11 @@ sensor:
     icon: "mdi:packet-loss"
     accuracy_decimals: 1
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.frame_loss_percent();
 
@@ -566,7 +619,11 @@ sensor:
     icon: "mdi:timer-outline"
     accuracy_decimals: 1
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.frame_interval_average();
 
@@ -578,7 +635,11 @@ sensor:
     icon: "mdi:timer-sand"
     accuracy_decimals: 2
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.frame_jitter();
 
@@ -591,7 +652,11 @@ sensor:
     icon: "mdi:signal"
     accuracy_decimals: 1
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rssi_average();
 
@@ -604,7 +669,11 @@ sensor:
     icon: "mdi:signal-off"
     accuracy_decimals: 1
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.rssi_minimum();
 
@@ -616,7 +685,11 @@ sensor:
     state_class: measurement
     icon: "mdi:gauge"
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.pressure();
 
@@ -628,7 +701,11 @@ sensor:
     state_class: measurement
     icon: "mdi:gauge"
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.pressure_relative();
 
@@ -639,7 +716,11 @@ sensor:
     state_class: measurement
     icon: "mdi:trending-up"
     accuracy_decimals: 2
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.pressure_rate();
 
@@ -650,7 +731,11 @@ sensor:
     state_class: measurement
     icon: "mdi:trending-down"
     accuracy_decimals: 1
-    update_interval: 5s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.pressure_tendency();
 
@@ -662,7 +747,11 @@ sensor:
     icon: "mdi:database"
     accuracy_decimals: 0
     entity_category: diagnostic
-    update_interval: 30s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.raw_sample_count();
 
@@ -674,7 +763,11 @@ sensor:
     icon: "mdi:database-clock"
     accuracy_decimals: 0
     entity_category: diagnostic
-    update_interval: 30s
+    update_interval: 15s
+    filters:
+      - or:
+          - delta: 0.001
+          - heartbeat: 60s
     lambda: |-
       return bresser_analytics.aggregate_sample_count();
 
@@ -770,18 +863,26 @@ text_sensor:
     id: plausibility_issues
     icon: "mdi:alert-circle-outline"
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
     lambda: |-
-      return bresser_analytics.plausibility_issues();
+      static std::string last;
+      const std::string next = bresser_analytics.plausibility_issues();
+      if (next == last) return {};
+      last = next;
+      return next;
 
   - platform: template
     name: "Transmitter Status"
     id: transmitter_status
     icon: "mdi:identifier"
     entity_category: diagnostic
-    update_interval: 5s
+    update_interval: 15s
     lambda: |-
-      return bresser_analytics.transmitter_status();
+      static std::string last;
+      const std::string next = bresser_analytics.transmitter_status();
+      if (next == last) return {};
+      last = next;
+      return next;
 
   - platform: bresser
     model: bresser_7in1
