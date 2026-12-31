@@ -6,9 +6,9 @@
    not the separately sold nRF52840 "Wio-SX1262 for XIAO"). Attach the IPEX FPC antenna.
 2. Install ESPHome **2026.10 or newer** (validated with 2026.12.3), e.g. `pip install esphome` or the
    ESPHome dashboard add-on.
-3. Copy `esphome/bresser-xiao-esp32s3.yaml`, `esphome/secrets.yaml.example`, and the complete
+3. Copy `esphome/bresser-xiao-esp32s3.yaml` and the complete
    `esphome/includes/` and `esphome/web/` directories into the ESPHome config
-   directory, preserving relative paths. Rename the example to `secrets.yaml` and fill in Wi-Fi, API,
+   directory, preserving relative paths. Edit the `substitutions:` block at the top of the yaml with your Wi-Fi, API,
    OTA, and MQTT values. The decoder component is fetched from this repository's vendored copy at build time.
 4. Flash via USB (`esphome run bresser-xiao-esp32s3.yaml --device /dev/ttyUSBx` or the dashboard).
    **This replaces the Meshtastic firmware** (reflashable later).

@@ -117,20 +117,33 @@ ESPHome configuration directory:
 ```yaml
 packages:
   bresser: github://SeveranExp/Bresser_7-1_connector/esphome/bresser-xiao-esp32s3.yaml@main
+
+# No secrets.yaml needed: credentials are substitutions with placeholder defaults.
+# Override them here — keep this file out of git if it holds real values.
+substitutions:
+  wifi_ssid: "YourWiFiSSID"
+  wifi_password: "YourWiFiPassword"
+  api_encryption_key: "PASTE_BASE64_32BYTE_KEY"   # openssl rand -base64 32
+  ota_password: "YourOtaPassword"
+  mqtt_broker: "192.168.1.10"
+  mqtt_username: "YourMqttUser"
+  mqtt_password: "YourMqttPassword"
+
+esphome:
+  name: bresser-receiver
 ```
 
-and add your `secrets.yaml` (copy [`esphome/secrets.yaml.example`](esphome/secrets.yaml.example) and
-fill in your Wi-Fi/API/OTA/MQTT secrets). That is all — ESPHome clones this repo into its package cache
+That is all — ESPHome clones this repo into its package cache
 and resolves the custom headers (`includes/`) and the dashboard
 assets (`web/`) inside the clone; the decoder component is fetched from this same repository
 (`esphome/vendor/esphome-bresser/components`) at build time. Pin a release tag or commit instead of `@main` for reproducible
 builds.
 
 **Option B — full local copy (offline-friendly).** Copy the complete [`esphome/`](esphome/) folder —
-[`bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml),
-[`secrets.yaml.example`](esphome/secrets.yaml.example), [`includes/`](esphome/includes/),
+[`bresser-xiao-esp32s3.yaml`](esphome/bresser-xiao-esp32s3.yaml), [`includes/`](esphome/includes/),
 [`web/`](esphome/web/) — into your ESPHome configuration directory,
-preserving the relative paths, then rename the example to `secrets.yaml` and fill in the secrets. The
+preserving the relative paths, and edit the `substitutions:` block at the top of the yaml with your
+Wi-Fi/API/OTA/MQTT values. The
 decoder component is fetched automatically from this repository's `esphome/vendor/` at build time. The dashboard
 assets are named `bresser-dashboard.css` and `bresser-dashboard.js` so other ESPHome nodes can use
 different names.
@@ -191,7 +204,7 @@ and persistence settings in [manual features and mockup](docs/13-manual-features
 
 | 🛠️ Build & operate | 📡 Understand the radio link | 📈 Visualize & expand |
 |---|---|---|
-| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and secrets example](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md)<br/>[12 — Analytics & pressure](docs/12-analytics-and-pressure.md)<br/>[13 — Manual features & exact mockup](docs/13-manual-features-and-mockup.md) |
+| [08 — ESPHome integration](docs/08-esphome-integration.md)<br/>[07 — Next steps & decisions](docs/07-next-steps.md)<br/>[`esphome/` — firmware and dashboard assets](esphome/)<br/>[`openhab/` — Main UI widget](openhab/) | [01 — System architecture](docs/01-system-architecture.md)<br/>[02 — Protocol & decoders](docs/02-protocol-and-decoders.md)<br/>[03 — Hardware teardown](docs/03-hardware-teardown.md)<br/>[04 — Options analysis](docs/04-options-analysis.md)<br/>[05 — XIAO receiver plan](docs/05-xiao-receiver-plan.md) | [06 — Local dashboard](docs/06-local-web-page.md)<br/>[09 — Visualization](docs/09-visualization.md)<br/>[10 — Feature brainstorm](docs/10-feature-brainstorm.md)<br/>[11 — Sensors & solar upgrades](docs/11-sensor-and-solar-upgrades.md)<br/>[12 — Analytics & pressure](docs/12-analytics-and-pressure.md)<br/>[13 — Manual features & exact mockup](docs/13-manual-features-and-mockup.md) |
 
 ## 🧭 Design decisions
 

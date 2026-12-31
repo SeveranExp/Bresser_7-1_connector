@@ -100,7 +100,8 @@ Official transport references:
 ## Install and select a pressure source
 
 1. Copy the complete `esphome/` configuration directory, including **`includes/`**, **`web/`**, and
-   **`vendor/`**. Fill in `mqtt_broker`, `mqtt_username`, and `mqtt_password` in `secrets.yaml`.
+   **`vendor/`**. Fill in the `mqtt_broker`, `mqtt_username`, and `mqtt_password` substitutions at the top
+   of `bresser-xiao-esp32s3.yaml` (or override them in your local package yaml).
 2. Copy [`openhab/bresser-pressure.items`](../openhab/bresser-pressure.items) into your openHAB items
    configuration or recreate the items in Main UI.
 3. Link `BresserPressureLocal` to your chosen BME68x pressure item/channel. Link

@@ -33,6 +33,17 @@ substitutions:
   plausibility_uv_max: 16.0
   plausibility_illuminance_min: 0.0
   plausibility_illuminance_max: 200000.0
+  # Credentials use substitutions (not !secret), so no secrets.yaml is needed.
+  # Override these in your local yaml — keep real values out of any git repo.
+  # The api_encryption_key placeholder must stay valid base64 (32 bytes):
+  #   python3 -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+  wifi_ssid: "CHANGE_ME_WIFI_SSID"
+  wifi_password: "CHANGE_ME_WIFI_PASSWORD"
+  api_encryption_key: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+  ota_password: "CHANGE_ME_OTA_PASSWORD"
+  mqtt_broker: "CHANGE_ME_MQTT_BROKER"
+  mqtt_username: "CHANGE_ME_MQTT_USERNAME"
+  mqtt_password: "CHANGE_ME_MQTT_PASSWORD"
 
 esphome:
   name: ${name}
@@ -92,23 +103,23 @@ globals:
 # Native API: used by the openHAB ESPHome binding and the ESPHome dashboard.
 api:
   encryption:
-    key: !secret api_encryption_key
+    key: ${api_encryption_key}
 
 # Note: ESPHome warns that an OTA password costs flash/RAM; on this board that is
 # negligible. To use encryption instead, replace `password:` with
-# `encryption: { key: !secret ota_encryption_key }` and add that secret.
+# `encryption: { key: ${ota_encryption_key} }` and define that substitution.
 ota:
   - platform: esphome
-    password: !secret ota_password
+    password: ${ota_password}
 
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
 
 mqtt:
-  broker: !secret mqtt_broker
-  username: !secret mqtt_username
-  password: !secret mqtt_password
+  broker: ${mqtt_broker}
+  username: ${mqtt_username}
+  password: ${mqtt_password}
   discovery: false
   discover_ip: false
   on_message:

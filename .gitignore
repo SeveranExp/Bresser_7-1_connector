@@ -1,5 +1,6 @@
-# Local secrets — never commit credentials
-esphome/secrets.yaml
+# Local ESPHome config with real credential substitutions — never commit it
+secrets.yaml
+weather-station-node.yaml
 
 # ESPHome build cache (created when building inside this directory)
 .esphome/

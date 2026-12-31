@@ -78,11 +78,11 @@ validated on SX1262 hardware with a real station:
 
 ## Files
 
-- [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml) — complete device config
-- [`esphome/includes/](../esphome/includes/) — project-original analytics engine and history handler
-- [`esphome/secrets.yaml.example`](../esphome/secrets.yaml.example) — copy to `secrets.yaml`, fill in
-  Wi-Fi, API, OTA, and MQTT values (git-ignored). Generate the API key with
+- [`esphome/bresser-xiao-esp32s3.yaml`](../esphome/bresser-xiao-esp32s3.yaml) — complete device config;
+  credentials are `substitutions:` at the top (no `secrets.yaml` needed — override them in your local
+  yaml). Generate the API key with
   `python3 -c "import secrets,base64; print(base64.b64encode(secrets.token_bytes(32)).decode())"`.
+- [`esphome/includes/](../esphome/includes/) — project-original analytics engine and history handler
 
 ## openHAB integration (openHAB 5.3, released 22 Dec 2026)
 
@@ -90,7 +90,7 @@ validated on SX1262 hardware with a real station:
   ([seime/openhab-esphome](https://github.com/seime/openhab-esphome)) speaks ESPHome's native API.
   The [openHAB 5.3 release blog](https://www.openhab.org/blog/2026-12-22-openhab-5-3-release.html)
   explicitly states this binding is **"ready for openHAB 5.3"**. Add the device with its hostname/IP,
-  port **6053** (default) and the API encryption key from `secrets.yaml`; channels are generated
+  port **6053** (default) and the API encryption key from your `substitutions:`; channels are generated
   automatically from the device configuration. The same `api:` block serves the ESPHome dashboard.
 - **5.3 upgrade notes that matter here** (from the [official 5.3.0 release notes](https://github.com/openhab/openhab-distro/releases/tag/5.3.0)):
   the runtime moved to **Apache Karaf 4.5, Jetty 12 and Jakarta EE 10**, and **Java 21** is required.
