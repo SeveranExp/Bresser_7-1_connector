@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/bresser-7in1-station.jpg" alt="Bresser 7-in-1 weather station: outdoor sensor and base station" width="720"/>
+  <img src="docs/images/bresser-7in1-station.jpg" alt="Bresser x-in-1 weather station: outdoor sensor and base station" width="720"/>
 </p>
 
 <h1 align="center">🌦️ Bresser 7-in-1 → ESPHome → openHAB</h1>
