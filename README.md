@@ -124,10 +124,6 @@ substitutions:
   wifi_ssid: "YourWiFiSSID"
   wifi_password: "YourWiFiPassword"
   api_encryption_key: "PASTE_BASE64_32BYTE_KEY"   # openssl rand -base64 32
-  ota_password: "YourOtaPassword"
-  mqtt_broker: "192.168.1.10"
-  mqtt_username: "YourMqttUser"
-  mqtt_password: "YourMqttPassword"
 
 esphome:
   name: bresser-receiver

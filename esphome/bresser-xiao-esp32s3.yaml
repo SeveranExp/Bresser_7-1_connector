@@ -14,13 +14,12 @@
 # (from Meshtastic's seeed_xiao_s3 variant and Seeed's B2B documentation).
 #
 # Data paths: native API -> openHAB ESPHome binding (port 6053), Bresser dashboard
-# on port 80, ESPHome dashboard (logs/OTA), and MQTT pressure input from openHAB.
+# on port 80, and the ESPHome dashboard (logs/OTA/config).
 
 substitutions:
   name: bresser-receiver
   friendly_name: Bresser Receiver
   transmitter_id: -1
-  pressure_topic: openhab/bresser/pressure
   plausibility_temperature_min: -40.0
   plausibility_temperature_max: 60.0
   plausibility_humidity_min: 1.0
@@ -40,10 +39,6 @@ substitutions:
   wifi_ssid: "CHANGE_ME_WIFI_SSID"
   wifi_password: "CHANGE_ME_WIFI_PASSWORD"
   api_encryption_key: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
-  ota_password: "CHANGE_ME_OTA_PASSWORD"
-  mqtt_broker: "CHANGE_ME_MQTT_BROKER"
-  mqtt_username: "CHANGE_ME_MQTT_USERNAME"
-  mqtt_password: "CHANGE_ME_MQTT_PASSWORD"
 
 esphome:
   name: ${name}
@@ -105,37 +100,14 @@ api:
   encryption:
     key: ${api_encryption_key}
 
-# Note: ESPHome warns that an OTA password costs flash/RAM; on this board that is
-# negligible. To use encryption instead, replace `password:` with
-# `encryption: { key: ${ota_encryption_key} }` and define that substitution.
+# OTA uses the same encryption key as the API (ESPHome requires them to match),
+# so the ota block has no key of its own.
 ota:
   - platform: esphome
-    password: ${ota_password}
 
 wifi:
   ssid: ${wifi_ssid}
   password: ${wifi_password}
-
-mqtt:
-  broker: ${mqtt_broker}
-  username: ${mqtt_username}
-  password: ${mqtt_password}
-  discovery: false
-  discover_ip: false
-  on_message:
-    topic: ${pressure_topic}
-    qos: 0
-    then:
-      - lambda: |-
-          char *end = nullptr;
-          const float value = strtof(x.c_str(), &end);
-          if (end == x.c_str()) return;
-          while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
-          if (*end != '\0' || !std::isfinite(value)) return;
-          uint32_t epoch = 0;
-          auto now = id(sntp_time).now();
-          if (now.is_valid()) epoch = (uint32_t) now.timestamp;
-          bresser_analytics.process_pressure(value, millis(), epoch);
 
 web_server:
   port: 80
@@ -786,5 +758,5 @@ text_sensor:
 # Optional add-on (see esphome/optional/) — uncomment to enable:
 # packages:
 #   oled: !include optional/oled-ssd1306.yaml   # SSD1306 display (planned purchase)
-# Pressure is supplied by openHAB over MQTT from a selected BME680/BME688/BME690
-# node or OpenWeatherMap; see docs/12-analytics-and-pressure.md.
+# Pressure input via MQTT is not part of the default config (no MQTT component);
+# see docs/12-analytics-and-pressure.md for how to re-add it.
